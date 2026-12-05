@@ -44,10 +44,10 @@
       "*.env.example": "allow"
     },
     "bash": {
-        "*": "ask",
-        "git *": "allow",
-        "git reset --hard*": "ask",
-        "rm -rf*": "ask"
+      "*": "ask",
+      "git *": "allow",
+      "git reset --hard*": "ask",
+      "rm -rf*": "ask"
     }
   }
 }
