@@ -2,6 +2,21 @@
   "$schema": "https://opencode.ai/config.json",
   "model": "openrouter/deepseek/deepseek-v4.1-flash",
   "small_model": "openrouter/deepseek/deepseek-v4.1-flash",
+  "plugins": [
+    {
+      "package": "opencode-scopelane@dev",
+      "options": {
+        "branches": {
+          "protected": ["main", "master"]
+        },
+        "github": {
+          "enabled": true,
+          "autoCreatePullRequest": true,
+          "cli": "gh"
+        }
+      }
+    }
+  ],
   "agent": {
     "build": {
       "model": "openrouter/deepseek/deepseek-v4.1-flash"
@@ -29,13 +44,10 @@
       "*.env.example": "allow"
     },
     "bash": {
-      "*": "allow",
-      "git push --force*": "deny",
-      "git push -f*": "deny",
-      "git push * main*": "deny",
-      "git commit * main*": "deny",
-      "git reset --hard*": "ask",
-      "rm -rf*": "ask"
+        "*": "ask",
+        "git *": "allow",
+        "git reset --hard*": "ask",
+        "rm -rf*": "ask"
     }
   }
 }
