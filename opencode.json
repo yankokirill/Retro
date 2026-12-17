@@ -24,12 +24,12 @@
     "plan": {
       "model": "openrouter/google/gemini-3.8-flash",
       "permission": {
-        "edit": "deny",
         "bash": {
           "*": "ask",
           "git status*": "allow",
           "git diff*": "allow",
-          "git log*": "allow"
+          "git log*": "allow",
+          "git show*": "allow"
         }
       }
     }
@@ -46,8 +46,12 @@
     "bash": {
       "*": "ask",
       "git *": "allow",
+      "git push --force*": "deny",
+      "git push * -f*": "deny",
+      "git push * --force*": "deny",
       "git reset --hard*": "ask",
-      "rm -rf*": "ask"
+      "git clean *": "ask",
+      "rm -rf*": "deny"
     }
   }
 }
