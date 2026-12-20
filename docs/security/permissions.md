@@ -38,7 +38,7 @@
 | Действие | Где появится |
 |---|---|
 | `startTimer`/`stopTimer` (`owner`/`facilitator`, фаза `discuss`), `grantFacilitator` (только `owner`) через WS | реализовано в T-030, `protocol.md` § 6 «Команды метаданных» |
-| удаление/восстановление доски (REQ-021) | не назначено |
+| удаление/восстановление доски (REQ-021) | реализовано в T-021 (`DELETE /api/boards/:boardId`, `POST /api/boards/:boardId/restore` в `apps/server`, только `owner`; посторонний → `404`, участник не-owner → `403`) |
 | видимость до `reveal` (REQ-006, `proj_u`) | реализовано в T-013 |
 
 ## Голоса (T-012, V7)

@@ -1424,3 +1424,16 @@
 - **Расхождения / находки:** порядок вариантов внутри `text[]` при конфликте и порядок `actionItems` явно не описаны в `protocol.md` § 7 (тесты проверяют независимо от порядка); при отсутствии `displayName` автора у стикера `exportBoard` явно бросает ошибку вместо подстановки `""` (которая нарушила бы `displayNameSchema`).
 - **Проверено:** `npm run check` целиком зелёный (`check:format`, `check:lint` 0 ошибок / 14 старых предупреждений, `check:types`, `check:trace` 27 REQ / 26 с тестами, `test:unit`, `test:int` 7 файлов / 111 тестов, `test:sim` 42 файла / 174 + 2 теста).
 - **Цена:** не измерялась
+
+## 2026-12-20 — T-021 / REQ-021: удаление, восстановление и очистка доски
+
+- **PR / коммиты:** ветка `feat/T-021-delete-restore-board` (от `0ba0a8d`, PR ожидает открытия)
+- **Модели:** google/gemini-helium#medium — планирование и реализация; google/gemini-helium#high — `test-author`
+- **Скиллы:** implement-req, journal
+- **Агенты:** test-author
+- **MCP:** —
+- **Что сделал агент:** `test-author` написал 29 приёмочных интеграционных тестов (`apps/server/test/delete-restore.int.test.ts`) без чтения `apps/server/src/**`; подтверждён красный прогон (все 29 падали до реализации). В `apps/server/src/boards/service.ts` добавлены `BOARD_RETENTION_MS`, `deleteBoard`, `restoreBoard` и `purgeDeletedBoards` (транзакционное удаление дочерних строк `authors`/`ops`/`snapshots`/`members` перед `boards`, т.к. FK без `CASCADE`). В `apps/server/src/app.ts` добавлена опция `now?: () => number` и маршруты `DELETE /api/boards/:boardId` (`202` / `400` / `403` / `404`) и `POST /api/boards/:boardId/restore` (`200` / `400` / `403` / `404` / `410 expired`). В `apps/server/src/server.ts` добавлен периодический запуск `purgeDeletedBoards` (раз в час + при старте, с `.unref()` и очисткой в `onClose`). Обновлён `docs/security/permissions.md`.
+- **Руками:** нет (создание ветки `feat/T-021-delete-restore-board` выполнено пользователем)
+- **Расхождения / находки:** `REQ-021` кр. 1 формулирует «перестаёт открываться по ссылке для всех, кроме владельца», тогда как в текущем коде (`getBoardForGuest`, `exportBoard`, тест в `export.int.test.ts`) удалённая доска даёт `404` и владельцу; в T-021 это поведение не менялось (владелец восстанавливает доску через `POST /api/boards/:boardId/restore`). Также в спецификации явно не зафиксирована строгость границы 7 дней (`>=` / `<=`) и код ответа для не-владельца на уже удалённой доске, формат тела `202`/`200` и закрытие активных WS при soft delete.
+- **Проверено:** `npm run check` целиком зелёный (`check:format` 251 файл, `check:lint` 0 ошибок / 14 старых предупреждений / 2 info, `check:types`, `check:trace` 27 REQ / **27 с тестами**, `test:unit`, `test:int` 8 файлов / 140 тестов, `test:sim` 42 файла / 174 + 2 теста).
+- **Цена:** не измерялась

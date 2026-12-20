@@ -14,10 +14,10 @@
 import { type CardView, type Column, materialize } from "@retro/crdt";
 import type { ExportResponse, Role } from "@retro/protocol";
 import { resolveRole } from "@retro/server-core";
-import { and, asc, eq, isNull, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lte, or } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type * as schema from "../db/schema.js";
-import { boards, members } from "../db/schema.js";
+import { authors, boards, members, ops, snapshots } from "../db/schema.js";
 import { authorsDisplayNames } from "../ops/authors.js";
 import { replayFromSnapshot } from "../ops/log.js";
 
@@ -365,4 +365,116 @@ export async function exportBoard(
   }));
 
   return { kind: "ok", data: { columns, actionItems } };
+}
+
+/** Срок хранения мягко удалённой доски до окончательного удаления (REQ-021 кр. 2–3). */
+export const BOARD_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+export interface BoardLifecycleParams {
+  readonly boardId: string;
+  readonly guestId: string;
+  readonly now: () => number;
+}
+
+export type DeleteBoardResult =
+  | { readonly kind: "ok" }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "forbidden" };
+
+export type RestoreBoardResult =
+  | { readonly kind: "ok" }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "forbidden" }
+  | { readonly kind: "expired" };
+
+async function resolveBoardRoleIncludingDeleted(
+  db: Db,
+  boardId: string,
+  guestId: string,
+): Promise<{ readonly deletedAt: Date | null; readonly role: Role | null } | null> {
+  const [board] = await db
+    .select({ ownerId: boards.ownerId, deletedAt: boards.deletedAt })
+    .from(boards)
+    .where(eq(boards.id, boardId));
+  if (!board) return null;
+
+  let memberRole: Role | null = null;
+  if (board.ownerId !== guestId) {
+    const [member] = await db
+      .select({ role: members.role })
+      .from(members)
+      .where(and(eq(members.boardId, boardId), eq(members.userId, guestId)));
+    memberRole = (member?.role as Role | undefined) ?? null;
+  }
+  const role = resolveRole({ ownerId: board.ownerId, guestId, memberRole });
+  return { deletedAt: board.deletedAt, role };
+}
+
+/**
+ * T-021, REQ-021 (кр. 1, 4), `protocol.md` § 7. Мягкое удаление доски
+ * владельцем. Повторный вызов владельцем идемпотентен и не сдвигает `deletedAt`.
+ * Посторонний (не участник) получает `not_found` (REQ-002 кр. 8), участник с
+ * другой ролью — `forbidden` (403).
+ */
+export async function deleteBoard(
+  db: Db,
+  params: BoardLifecycleParams,
+): Promise<DeleteBoardResult> {
+  const found = await resolveBoardRoleIncludingDeleted(db, params.boardId, params.guestId);
+  if (!found?.role) return { kind: "not_found" };
+  if (found.role !== "owner") return { kind: "forbidden" };
+
+  if (found.deletedAt === null) {
+    await db
+      .update(boards)
+      .set({ deletedAt: new Date(params.now()) })
+      .where(and(eq(boards.id, params.boardId), isNull(boards.deletedAt)));
+  }
+  return { kind: "ok" };
+}
+
+/**
+ * T-021, REQ-021 (кр. 2–4), `protocol.md` § 7. Восстановление мягко удалённой
+ * доски владельцем в пределах 7 дней. Повторный вызов для активной доски
+ * идемпотентен (`ok`). Если прошло >= 7 дней — `expired` (410).
+ */
+export async function restoreBoard(
+  db: Db,
+  params: BoardLifecycleParams,
+): Promise<RestoreBoardResult> {
+  const found = await resolveBoardRoleIncludingDeleted(db, params.boardId, params.guestId);
+  if (!found?.role) return { kind: "not_found" };
+  if (found.role !== "owner") return { kind: "forbidden" };
+
+  if (found.deletedAt === null) return { kind: "ok" };
+  if (params.now() - found.deletedAt.getTime() >= BOARD_RETENTION_MS) {
+    return { kind: "expired" };
+  }
+
+  await db.update(boards).set({ deletedAt: null }).where(eq(boards.id, params.boardId));
+  return { kind: "ok" };
+}
+
+/**
+ * T-021, REQ-021 (кр. 3). Окончательно удаляет доски с `deleted_at <= now - 7 дней`
+ * и все их дочерние строки (`authors`, `ops`, `snapshots`, `members`) в одной
+ * транзакции (внешние ключи в миграциях созданы с `ON DELETE no action`).
+ */
+export async function purgeDeletedBoards(db: Db, now: () => number): Promise<number> {
+  const cutoff = new Date(now() - BOARD_RETENTION_MS);
+  return db.transaction(async (tx) => {
+    const expired = await tx
+      .select({ id: boards.id })
+      .from(boards)
+      .where(lte(boards.deletedAt, cutoff));
+    if (expired.length === 0) return 0;
+
+    const ids = expired.map((row) => row.id);
+    await tx.delete(authors).where(inArray(authors.boardId, ids));
+    await tx.delete(ops).where(inArray(ops.boardId, ids));
+    await tx.delete(snapshots).where(inArray(snapshots.boardId, ids));
+    await tx.delete(members).where(inArray(members.boardId, ids));
+    await tx.delete(boards).where(inArray(boards.id, ids));
+    return ids.length;
+  });
 }

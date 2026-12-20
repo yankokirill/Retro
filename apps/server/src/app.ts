@@ -2,6 +2,7 @@ import websocketPlugin from "@fastify/websocket";
 import {
   boardIdSchema,
   createBoardRequestSchema,
+  deleteBoardRequestSchema,
   displayNameSchema,
   type ErrorResponse,
   GUEST_ID_HEADER,
@@ -19,6 +20,8 @@ export interface AppDeps {
   readonly db?: Db;
   /** `VOTER_TOKEN_SECRET` — обязателен вместе с `db`, чтобы поднять WS-маршрут (T-009). */
   readonly voterTokenSecret?: string;
+  /** Источник времени для окна восстановления доски (T-021); по умолчанию `Date.now`. */
+  readonly now?: () => number;
 }
 
 function requireDb(db: Db | undefined): Db {
@@ -192,6 +195,75 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
         return reply.code(409).send(body);
       }
       return reply.code(200).send(result.data);
+    },
+  );
+
+  const now = deps.now ?? Date.now;
+
+  // T-021, REQ-021 — docs/spec/protocol.md § 7.
+  app.delete<{ Params: { boardId: string } }>("/api/boards/:boardId", async (request, reply) => {
+    const guestId = requireGuestId(request.headers);
+    if (!guestId) {
+      const body: ErrorResponse = { error: "missing_guest_id", message: "X-Guest-Id required" };
+      return reply.code(400).send(body);
+    }
+    const boardId = boardIdSchema.safeParse(request.params.boardId);
+    if (!boardId.success) {
+      return reply.code(400).send(INVALID_SHAPE("boardId must be a UUID"));
+    }
+    const parsed = deleteBoardRequestSchema.safeParse(request.body);
+    if (!parsed.success || parsed.data.confirm !== boardId.data) {
+      return reply.code(400).send(INVALID_SHAPE("body must include { confirm: boardId }"));
+    }
+    const result = await boardsService.deleteBoard(requireDb(deps.db), {
+      boardId: boardId.data,
+      guestId,
+      now,
+    });
+    if (result.kind === "not_found") {
+      const body: ErrorResponse = { error: "not_found", message: "board not found" };
+      return reply.code(404).send(body);
+    }
+    if (result.kind === "forbidden") {
+      const body: ErrorResponse = { error: "forbidden", message: "owner role required" };
+      return reply.code(403).send(body);
+    }
+    return reply.code(202).send({ status: "deleted" });
+  });
+
+  app.post<{ Params: { boardId: string } }>(
+    "/api/boards/:boardId/restore",
+    async (request, reply) => {
+      const guestId = requireGuestId(request.headers);
+      if (!guestId) {
+        const body: ErrorResponse = { error: "missing_guest_id", message: "X-Guest-Id required" };
+        return reply.code(400).send(body);
+      }
+      const boardId = boardIdSchema.safeParse(request.params.boardId);
+      if (!boardId.success) {
+        return reply.code(400).send(INVALID_SHAPE("boardId must be a UUID"));
+      }
+      const result = await boardsService.restoreBoard(requireDb(deps.db), {
+        boardId: boardId.data,
+        guestId,
+        now,
+      });
+      if (result.kind === "not_found") {
+        const body: ErrorResponse = { error: "not_found", message: "board not found" };
+        return reply.code(404).send(body);
+      }
+      if (result.kind === "forbidden") {
+        const body: ErrorResponse = { error: "forbidden", message: "owner role required" };
+        return reply.code(403).send(body);
+      }
+      if (result.kind === "expired") {
+        const body: ErrorResponse = {
+          error: "expired",
+          message: "board restore window (7 days) has expired",
+        };
+        return reply.code(410).send(body);
+      }
+      return reply.code(200).send({ status: "restored" });
     },
   );
 

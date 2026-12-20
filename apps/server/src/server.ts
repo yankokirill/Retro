@@ -1,8 +1,10 @@
 import { buildApp } from "./app.js";
+import { purgeDeletedBoards } from "./boards/service.js";
 import { db } from "./db/client.js";
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "0.0.0.0";
+const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
 const voterTokenSecret = process.env.VOTER_TOKEN_SECRET;
 if (!voterTokenSecret) {
@@ -11,7 +13,23 @@ if (!voterTokenSecret) {
 
 const app = buildApp({ db, voterTokenSecret });
 
-app.listen({ port, host }).catch((error: unknown) => {
-  app.log.error(error);
-  process.exit(1);
+const runPurge = () => {
+  purgeDeletedBoards(db, () => Date.now()).catch((error: unknown) => {
+    app.log.error(error, "purgeDeletedBoards failed");
+  });
+};
+const purgeTimer = setInterval(runPurge, PURGE_INTERVAL_MS);
+purgeTimer.unref();
+app.addHook("onClose", async () => {
+  clearInterval(purgeTimer);
 });
+
+app
+  .listen({ port, host })
+  .then(() => {
+    runPurge();
+  })
+  .catch((error: unknown) => {
+    app.log.error(error);
+    process.exit(1);
+  });
