@@ -242,7 +242,7 @@
 ### T-020: Экспорт итогов
 
 - **REQ:** REQ-020 (кр. 1)
-- **Статус:** todo
+- **Статус:** review — реализованы `exportBoard` (`apps/server/src/boards/service.ts`) и `GET /api/boards/:boardId/export` (`apps/server/src/app.ts`), 16 приёмочных тестов от `test-author` (`apps/server/test/export.int.test.ts`); `npm run check` зелёный
 - **Размер:** S
 - **Зависит от:** T-013
 - **Затрагивает:** apps/server

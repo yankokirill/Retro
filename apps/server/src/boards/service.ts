@@ -11,13 +11,15 @@
 // поведением: правка здесь проходила бы `npm run check`, ничего не меняя
 // для единственного настоящего вызывающего (`ws/gateway.ts`).
 
-import type { Role } from "@retro/protocol";
+import { type CardView, type Column, materialize } from "@retro/crdt";
+import type { ExportResponse, Role } from "@retro/protocol";
 import { resolveRole } from "@retro/server-core";
 import { and, asc, eq, isNull, or } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type * as schema from "../db/schema.js";
 import { boards, members } from "../db/schema.js";
 import { authorsDisplayNames } from "../ops/authors.js";
+import { replayFromSnapshot } from "../ops/log.js";
 
 export type Db = NodePgDatabase<typeof schema>;
 
@@ -274,4 +276,93 @@ export async function grantFacilitator(
     .where(and(eq(members.boardId, params.boardId), eq(members.userId, params.targetGuestId)));
 
   return "ok";
+}
+
+export type ExportBoardResult =
+  | { readonly kind: "ok"; readonly data: ExportResponse }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "not_revealed" };
+
+const EXPORT_COLUMNS: readonly Column[] = ["start", "stop", "continue"];
+
+function toExportCard(card: CardView, authorNames: Record<string, string>) {
+  const author = authorNames[card.id];
+  if (!author) {
+    throw new Error(`exportBoard: missing author displayName for sticker ${card.id}`);
+  }
+  return {
+    id: card.id,
+    text: [...card.text],
+    author,
+    votes: card.votes,
+  };
+}
+
+/**
+ * T-020, REQ-020, `protocol.md` § 7. Экспорт снимка `materialize` на момент
+ * запроса для любого участника доски (включая `viewer`) после `reveal`.
+ * До `reveal` (`phase === "collect"`) — `not_revealed` (409). Не участник
+ * или удалённая/несуществующая доска — `not_found` (404, как в
+ * `getBoardForGuest`, REQ-002 кр. 8).
+ */
+export async function exportBoard(
+  db: Db,
+  params: GetBoardForGuestParams,
+): Promise<ExportBoardResult> {
+  const [board] = await db
+    .select({ id: boards.id, ownerId: boards.ownerId, phase: boards.phase })
+    .from(boards)
+    .where(and(eq(boards.id, params.boardId), isNull(boards.deletedAt)));
+  if (!board) return { kind: "not_found" };
+
+  let memberRole: Role | null = null;
+  if (board.ownerId !== params.guestId) {
+    const [member] = await db
+      .select({ role: members.role })
+      .from(members)
+      .where(and(eq(members.boardId, board.id), eq(members.userId, params.guestId)));
+    memberRole = (member?.role as Role | undefined) ?? null;
+  }
+  const role = resolveRole({ ownerId: board.ownerId, guestId: params.guestId, memberRole });
+  if (!role) return { kind: "not_found" };
+
+  if (board.phase === "collect") return { kind: "not_revealed" };
+
+  const [{ state }, authorNames] = await Promise.all([
+    replayFromSnapshot(db, board.id),
+    authorsDisplayNames(db, board.id),
+  ]);
+  const view = materialize(state);
+
+  const columns: ExportResponse["columns"] = {
+    start: [],
+    stop: [],
+    continue: [],
+  };
+  for (const column of EXPORT_COLUMNS) {
+    columns[column] = (view.columns.get(column) ?? []).map((item) => {
+      if ("cards" in item) {
+        return {
+          kind: "group" as const,
+          id: item.id,
+          title: [...item.title],
+          votes: item.votes,
+          cards: item.cards.map((card) => toExportCard(card, authorNames)),
+        };
+      }
+      return {
+        kind: "sticker" as const,
+        card: toExportCard(item, authorNames),
+      };
+    });
+  }
+
+  const actionItems: ExportResponse["actionItems"] = view.actions.map((action) => ({
+    id: action.id,
+    text: [...action.text],
+    assignee: action.assignee,
+    done: action.done,
+  }));
+
+  return { kind: "ok", data: { columns, actionItems } };
 }
