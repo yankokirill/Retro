@@ -163,6 +163,38 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     },
   );
 
+  // T-020, REQ-020 — docs/spec/protocol.md § 7.
+  app.get<{ Params: { boardId: string } }>(
+    "/api/boards/:boardId/export",
+    async (request, reply) => {
+      const guestId = requireGuestId(request.headers);
+      if (!guestId) {
+        const body: ErrorResponse = { error: "missing_guest_id", message: "X-Guest-Id required" };
+        return reply.code(400).send(body);
+      }
+      const boardId = boardIdSchema.safeParse(request.params.boardId);
+      if (!boardId.success) {
+        return reply.code(400).send(INVALID_SHAPE("boardId must be a UUID"));
+      }
+      const result = await boardsService.exportBoard(requireDb(deps.db), {
+        boardId: boardId.data,
+        guestId,
+      });
+      if (result.kind === "not_found") {
+        const body: ErrorResponse = { error: "not_found", message: "board not found" };
+        return reply.code(404).send(body);
+      }
+      if (result.kind === "not_revealed") {
+        const body: ErrorResponse = {
+          error: "not_revealed",
+          message: "board has not been revealed yet",
+        };
+        return reply.code(409).send(body);
+      }
+      return reply.code(200).send(result.data);
+    },
+  );
+
   // T-009. Отдельный `if`, не `requireDb` — WS-маршрут не нужен тестам
   // /healthz и /, которым БД не нужна вовсе (в отличие от REST-маршрутов
   // досок, которые требуют БД безусловно).

@@ -1411,3 +1411,16 @@
 - **Разбор:** (1) `reuseExistingServer: true` в конфиге e2e — верно: в CI тест мог бы подключиться к чужому серверу; теперь `!process.env.CI`. (2) «гонка `updateRole` с обработчиком операции» — не воспроизводима: все сообщения доски идут через `queue.run(boardId, …)` (`board-server.ts`), обработчики одной доски не перемежаются; проверено чтением кода. (3) ручная кнопка «Обновить список» — верно, но это уже отмеченный в PR обходной путь: сервер список участников не рассылает; правильное решение — отдельная задача
 - **Руками:** проверка замечаний и правка — мои
 - **Цена:** ~59 тыс. токенов ревью-агента
+
+## 2026-12-20 — T-020 / REQ-020: экспорт итогов (`GET /api/boards/:boardId/export`)
+
+- **PR / коммиты:** рабочее дерево в рамках ScopeLane (ветка `feat/gemini-agents`, коммиты и PR ведёт ScopeLane)
+- **Модели:** google/gemini-helium#medium — планирование и реализация; google/gemini-helium#high — `test-author`
+- **Скиллы:** implement-req, journal
+- **Агенты:** test-author
+- **MCP:** —
+- **Что сделал агент:** `test-author` написал 16 приёмочных интеграционных тестов (`apps/server/test/export.int.test.ts`) без чтения `apps/server/src/**`; подтверждён красный прогон (все 16 падали с 404 до реализации). В `apps/server/src/boards/service.ts` добавлена `exportBoard` (переиспользует `resolveRole`, `replayFromSnapshot`, `authorsDisplayNames`, `materialize`), в `apps/server/src/app.ts` зарегистрирован `GET /api/boards/:boardId/export` (400 при отсутствии/невалидном `X-Guest-Id` или `boardId`, 404 для отсутствующей/удалённой доски и не-участника, 409 `not_revealed` в фазе `collect` для всех ролей, 200 `ExportResponse` после `reveal` для всех ролей включая `viewer`).
+- **Руками:** нет (только запуск `biome format --write` на `apps/server/test/export.int.test.ts`, т.к. у `test-author` запрещён `shell` — одна длинная строка)
+- **Расхождения / находки:** порядок вариантов внутри `text[]` при конфликте и порядок `actionItems` явно не описаны в `protocol.md` § 7 (тесты проверяют независимо от порядка); при отсутствии `displayName` автора у стикера `exportBoard` явно бросает ошибку вместо подстановки `""` (которая нарушила бы `displayNameSchema`).
+- **Проверено:** `npm run check` целиком зелёный (`check:format`, `check:lint` 0 ошибок / 14 старых предупреждений, `check:types`, `check:trace` 27 REQ / 26 с тестами, `test:unit`, `test:int` 7 файлов / 111 тестов, `test:sim` 42 файла / 174 + 2 теста).
+- **Цена:** не измерялась
