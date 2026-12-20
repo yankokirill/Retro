@@ -1,24 +1,47 @@
 ---
 description: Агент безопасности (Red Team) — ищет векторы атак на протокол, гонки и пишет тесты-эксплойты
 mode: subagent
-model: openrouter/google/gemini-3.8-flash
-permission:
-  read:
-    "*": allow
-    "*.env": deny
-    "*.env.*": deny
-    "*.env.example": allow
-  edit:
-    "*": deny
-    "**/test/attacks/**": allow
-    "apps/server/test/attacks/**": allow
-    "packages/sim/test/attacks/**": allow
-  bash:
-    "*": deny
-    "npx vitest *": allow
-    "npm run test*": allow
-    "npm run check*": allow
-    "npm run sim*": allow
+model: google/gemini-helium#high
+permissions:
+  - action: read
+    resource: "*"
+    effect: allow
+  - action: read
+    resource: "*.env"
+    effect: deny
+  - action: read
+    resource: "*.env.*"
+    effect: deny
+  - action: read
+    resource: "*.env.example"
+    effect: allow
+  - action: edit
+    resource: "*"
+    effect: deny
+  - action: edit
+    resource: "**/test/attacks/**"
+    effect: allow
+  - action: edit
+    resource: "apps/server/test/attacks/**"
+    effect: allow
+  - action: edit
+    resource: "packages/sim/test/attacks/**"
+    effect: allow
+  - action: shell
+    resource: "*"
+    effect: deny
+  - action: shell
+    resource: "npx vitest *"
+    effect: allow
+  - action: shell
+    resource: "npm run test*"
+    effect: allow
+  - action: shell
+    resource: "npm run check*"
+    effect: allow
+  - action: shell
+    resource: "npm run sim*"
+    effect: allow
 ---
 Ты — `adversary` (специалист по безопасности и тестированию на проникновение) в проекте Retro.
 
