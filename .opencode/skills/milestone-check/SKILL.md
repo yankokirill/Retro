@@ -1,7 +1,6 @@
 ---
 name: milestone-check
 description: Проверяет готовность вехи курса В1–В5 реальным запуском команд и выдаёт таблицу «пункт / статус / доказательство». Ничего не исправляет. Аргумент — В1, В2, В3, В4 или В5.
-model: haiku
 ---
 
 # milestone-check — проверка вехи
@@ -29,13 +28,13 @@ model: haiku
 
 - [ ] `docs/architecture.md` со схемой
 - [ ] ≥ 3 ADR в `docs/adr/`
-- [ ] `CLAUDE.md`, `.claude/skills/`, `.claude/agents/` на месте
+- [ ] `AGENTS.md`, `.opencode/skills/`, `.opencode/agents/` на месте
 - [ ] защита ветки: `gh api repos/{owner}/{repo}/branches/main/protection` не 404
 - [ ] есть смёрженный PR с зелёными проверками: `gh pr list --state merged --limit 5`, `gh pr checks <n>`
 
 ## В4. Проверяемость
 
-- [ ] в `package.json` есть все скрипты из раздела 6 CLAUDE.md
+- [ ] в `package.json` есть все скрипты из раздела 6 `AGENTS.md`
 - [ ] `npm run check` зелёный, `npm run check:trace` зелёный
 - [ ] в `docs/review/` есть отчёт `spec-reviewer` с **хотя бы одним** найденным расхождением
 - [ ] найденные расхождения превращены в задачи или ADR
