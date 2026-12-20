@@ -31,7 +31,6 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.13",
     "@types/node": "22.20.2",
-    "typescript": "5.9.3",
-    "vite-plugin-mkcert": "^2.1.0"
+    "typescript": "5.9.3"
   }
 }
