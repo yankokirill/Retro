@@ -251,7 +251,7 @@
 ### T-021: Удаление и восстановление доски
 
 - **REQ:** REQ-021
-- **Статус:** todo
+- **Статус:** review — ветка `feat/T-021-delete-restore-board`; реализованы `deleteBoard`/`restoreBoard`/`purgeDeletedBoards` (`apps/server/src/boards/service.ts`), `DELETE /api/boards/:boardId` и `POST /api/boards/:boardId/restore` (`apps/server/src/app.ts`), фоновая очистка в `apps/server/src/server.ts`, 29 приёмочных тестов от `test-author` (`apps/server/test/delete-restore.int.test.ts`); `npm run check` зелёный (27/27 REQ с тестами)
 - **Размер:** S
 - **Зависит от:** T-007
 - **Затрагивает:** apps/server
