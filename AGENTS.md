@@ -361,14 +361,14 @@ OpenCode V2 **не исполняет** `.claude/settings.json` и `hooks:` из
 - [ ] фазы ретро, таймер, экспорт, SSR-итоги + `check:nojs`
 - [ ] агент `spec-reviewer` → `docs/review/…md` **с найденными расхождениями**; расхождения заведены как задачи и исправлены (или спецификация уточнена через ADR)
 
-### Этап 4 — В5 «Границы и цена» (неделя 9, 27.10) — **не закрыта**
+### Этап 4 — В5 «Границы и цена» (неделя 9, 27.10) — **закрыта 2026-12-26**
 
 Критерии приёмки (`.opencode/skills/milestone-check/SKILL.md` § В5, задача `T-031` в `docs/tasks.md`):
 
-- [ ] `docs/security/threat-model.md` (STRIDE по компонентам схемы) и `docs/security/permissions.md` (машинно-проверяемая матрица) — готовы на ветке `feat/V5-security-boundaries` (`b1b512d` + правки `T-031`); осталось влить в `main`
-- [ ] лимиты (размер сообщения 16 KiB / `maxPayload` 256 KiB, 50 подключений/доску, 20 ops/s по `(boardId, guestId)`), защита WS `Origin` (CSWSH), проверка Lamport, HTTP-заголовки безопасности и `gitleaks`/`semgrep` в CI — реализованы на ветке `feat/V5-security-boundaries` (все замечания ревью закрыты); осталось влить в `main` и прогнать CI
-- [ ] `npm run check:perms` (и `npm run check:security`) существуют и зелёные **на `main`** — локально зелёные (`check:perms`: 20 действий / 356 проверок, `check:security`: secrets=322 / sast=89 / audit=ok); на `origin/main` ещё не влиты
-- [ ] доказательство падения конвейера на опасном действии: **красный CI-прогон демонстрационного PR** (`gh run list --branch demo/dangerous-action`, не мёржить) — ветки и прогона ещё нет
+- [x] `docs/security/threat-model.md` (STRIDE по компонентам схемы) и `docs/security/permissions.md` (машинно-проверяемая матрица) — влиты в `main` (PR #46, `f398d74`)
+- [x] лимиты (размер сообщения 16 KiB / `maxPayload` 256 KiB, 50 подключений/доску, 20 ops/s по `(boardId, guestId)`), защита WS `Origin` (CSWSH), проверка Lamport, HTTP-заголовки безопасности и `gitleaks`/`semgrep` в CI — влиты в `main` (PR #46, `f398d74`)
+- [x] `npm run check:perms` и `npm run check:security` существуют и зелёные **на `main`** — CI `main` run `51852665632` (`success`, `2m13s`; `check:perms`: 20 действий / 356 проверок, `check:security`: `secrets=322`, `sast=89`, `gitleaks=ok`, `semgrep=ok`, `audit=ok`)
+- [x] доказательство падения конвейера на опасном действии: **красный CI-прогон демонстрационного PR** (`demo/dangerous-action`, draft PR #47 — не мёржить, run `51858003695`, `failure` на `check:perms`: `resetVotes` для `participant` дал `ALLOW` вместо `DENY` во всех 5 фазах)
 
 ### Этап 5 — Безопасность и свои инструменты (недели 10–13, ноябрь)
 - [ ] тесты-атаки по всем векторам модели угроз, `check:security`, подложенная уязвимость, на которой CI падает (бонус)

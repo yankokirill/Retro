@@ -341,7 +341,7 @@
 ### T-031: Границы доверия, матрица прав и лимиты (веха В5)
 
 - **REQ:** infra
-- **Статус:** in-progress — ветка `feat/V5-security-boundaries` (коммит `b1b512d` + правки всех замечаний ревью 2026-12-25); **веха В5 ещё не закрыта** (осталось влить PR в `main` с зелёным CI + `gitleaks`/`semgrep` и получить красный CI-прогон на `demo/dangerous-action`)
+- **Статус:** done — PR #46 (`f398d74`, ветка `feat/V5-security-boundaries`), CI на `main` зелёный (run `51852665632`); красный демо-CI подтверждён на `demo/dangerous-action` (draft PR #47, run `51858003695`, не мёржится); **веха В5 закрыта 2026-12-26**
 - **Размер:** M
 - **Зависит от:** T-011, T-012, T-013, T-020, T-021, T-030
 - **Затрагивает:** `docs/security/threat-model.md`, `docs/security/permissions.md`, `tools/check-perms`, `tools/check-security`, `apps/server/src/ws/limits.ts`, `apps/server/src/ws/gateway.ts`, `apps/server/src/app.ts`, `apps/server/src/server.ts`, `.github/workflows/ci.yml`, `package.json`
@@ -351,16 +351,19 @@
   3. `npm run check:perms` и `npm run check:security` существуют в `package.json` и зелёные **на `main`** (с реальным запуском `gitleaks`/`semgrep` в CI).
   4. Есть доказательство, что конвейер падает на опасном действии: **красный CI-прогон демонстрационного PR** (`gh run list --branch demo/dangerous-action`, PR не мёржится).
   5. Закрыты критичные и средние замечания ревью от 2026-12-25 (ниже).
-- **Текущий статус (проверено 2026-12-25):**
-  - ✅ Все замечания ревью (High / Medium / Low) закрыты в рабочей копии на ветке `feat/V5-security-boundaries`:
+- **Текущий статус (проверено 2026-12-26):**
+  - ✅ Все замечания ревью (High / Medium / Low) закрыты и влиты в `main` (PR #46, `f398d74`):
     - `client-core`: `processReject` игнорирует `reason === "rate_limited"` (не теряет `pending`, не запускает каскад ADR-0010, не откатывает часы), тест в `packages/client-core/test/reject-and-ack.test.ts`.
     - `apps/web/src/sync/connection.ts`: порционная отправка пачек `op` (`opRateLimit`, по умолчанию 10 ops / 1 s), тест в `apps/web/test/connection.test.ts`.
     - `apps/server/src/ws/gateway.ts`: общий rate limiter по `(boardId, guestId)` с ленивой очисткой, `error { reason: "rate_limited" }` + закрытие сокета вместо `reject` и без `JSON.parse`/`zod` на флуде, `safeSend` с проверкой `readyState === OPEN`. Обновлён `apps/server/test/security.int.test.ts` (убран `setTimeout(resolve, 50)`, добавлен тест общего лимитера на 2 сокета).
     - `docs/security/permissions.md` и `tools/check-perms/index.mjs`: `startTimer` выровнен на `phase:discuss`; проверяются все 5 фаз для команд, свежесть `dist` по `tsconfig.tsbuildinfo`, сквозной `revealHiddenAuthor` через `createBoardServer` для всех ролей, маршруты `app.ts` (`confirm`, `404`/`403`/`409`), неизвестный `kind` даёт ошибку. Итог: 20 действий / 356 проверок.
-    - `tools/check-security/index.mjs` и `.github/workflows/ci.yml`: убрано исключение `docs/report/`, в чистоту ядер добавлен `packages/sim/src/` (кроме `cli.ts`), `stripComments` учитывает regex-литералы, добавлен режим `REQUIRE_EXTERNAL_SECURITY=1` и установка `gitleaks`/`semgrep` в CI (`SEMGREP_SEND_METRICS=off`).
-  - ✅ Полный локальный прогон `npm run check` зелёный (format 257, lint 0 ошибок, types ok, trace 27/27, perms 20/356, security 322/89/audit=ok, unit 640, int 146, sim 174+2).
-  - ❌ Изменения ещё не закоммичены и не влиты в `main`: на `origin/main` нет `threat-model.md`, `check:perms`, `check:security` и прогона CI с `gitleaks`/`semgrep`.
-  - ❌ Нет ветки и красного CI-прогона `demo/dangerous-action` (обязательный критерий В5, не «по желанию»).
+    - `tools/check-security/index.mjs` и `.github/workflows/ci.yml`: убрано исключение `docs/report/`, в чистоту ядер добавлен `packages/sim/src/` (кроме `cli.ts`), `stripComments` учитывает regex-литералы, добавлен режим `REQUIRE_EXTERNAL_SECURITY=1` и установка `gitleaks` (v8.24.2) / `semgrep` в CI (`SEMGREP_SEND_METRICS=off`).
+  - ✅ CI на PR #46 (run `51845669600`, `2m32s`) и на `main` после мержа (run `51852665632`, `2m13s`) зелёные (`check:perms` 20/356, `gitleaks=ok`, `semgrep=ok`, `audit=ok`).
+  - ✅ Красный CI-прогон на опасном действии: ветка `demo/dangerous-action` (`d35c227`, draft PR #47 — **не мёржить**), в `packages/server-core/src/rules/board.ts` (`checkResetVotes`) разрешён `resetVotes` для `participant`; CI run `51858003695` упал (`failure`, `52s`) на `check:perms` во всех 5 фазах (`ожидалось DENY, получено ALLOW`).
+  - **Неблокирующие улучшения на харденинг (из ревью PR #46):**
+    - `apps/web/src/sync/connection.ts`: сбрасывать `opsSentInWindow` при простое (иначе медленные правки получают 1 с задержки на каждую 11-ю операцию).
+    - `apps/server/src/ws/gateway.ts`: привязывать `actorLimiters` только после проверки членства в `hello` (или ограничить размер карты), чтобы не раздувать `actorLimiters` случайными UUID `guestId`, и не дублировать парсинг `hello`.
+    - `.github/workflows/ci.yml`: добавить проверку SHA-256 для `gitleaks`, зафиксировать версию `semgrep` и (при желании) `fetch-depth: 0` для проверки всей истории `gitleaks`.
 
 ## Вопросы к спецификации
 

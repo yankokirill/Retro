@@ -1,6 +1,6 @@
 # Модель угроз (STRIDE)
 
-- **Статус:** веха В5 («Границы и цена»), актуально для коммитов ветки `feat/V5-security-boundaries`
+- **Статус:** веха В5 («Границы и цена»), влито в `main` (PR #46, `f398d74`)
 - **Связанные документы:** `docs/security/permissions.md`, `docs/spec/protocol.md`, `docs/spec/consistency-model.md` § 7, `AGENTS.md` § 5
 
 ## 1. Границы доверия
