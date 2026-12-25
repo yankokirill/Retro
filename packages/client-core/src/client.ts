@@ -255,6 +255,10 @@ export function createSyncClient(config: SyncClientConfig, ports: ClientCorePort
    * не в `P` (повтор/устаревший ответ) — тогда ничего не меняется.
    */
   function processReject(dot: Dot, reason: RejectReason): string[] {
+    // В5: `rate_limited` — временное ограничение транспорта, не отказ семантики
+    // операции. Не удаляем дельту из `P`, не запускаем каскад ADR-0010 и не
+    // откатываем часы, чтобы офлайн-очередь не терялась.
+    if (reason === "rate_limited") return [];
     const entry = takeFirstMatch(dot);
     if (!entry) return [];
     rejections = [...rejections, { dot, reason }];

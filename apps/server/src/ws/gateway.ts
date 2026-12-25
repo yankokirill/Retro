@@ -8,7 +8,7 @@
 
 import { randomUUID } from "node:crypto";
 import type { WebSocket } from "@fastify/websocket";
-import { clientDeltaSchema, operationDot } from "@retro/protocol";
+import { clientMessageSchema } from "@retro/protocol";
 import { type ConnectionId, createBoardServer } from "@retro/server-core";
 import type { FastifyInstance } from "fastify";
 import type { Db } from "../boards/service.js";
@@ -17,6 +17,7 @@ import {
   createSlidingWindowLimiter,
   DEFAULT_WS_LIMITS,
   isAllowedOrigin,
+  type RateLimiter,
   rawDataByteLength,
   type WsLimits,
 } from "./limits.js";
@@ -30,44 +31,24 @@ export interface WsGatewayDeps {
   readonly now?: () => number;
 }
 
-/** Пытается ответить адресным отказом при превышении rate limit (op → reject, command → commandResult). */
-function sendRateLimitedReply(socket: WebSocket, raw: string): boolean {
+/** Безопасная отправка в сокет: пропускает CLOSING/CLOSED, чтобы не бросать при разрыве. */
+function safeSend(socket: WebSocket, raw: string): boolean {
+  if (socket.readyState !== socket.OPEN) return false;
+  socket.send(raw);
+  return true;
+}
+
+/** Извлекает `guestId` только из первого (`hello`) сообщения для привязки rate limiter. */
+function extractHelloGuestId(raw: string): string | null {
   let json: unknown;
   try {
     json = JSON.parse(raw);
   } catch {
-    return false;
+    return null;
   }
-  if (!json || typeof json !== "object") return false;
-  const record = json as Record<string, unknown>;
-  if (record.type === "op") {
-    const parsed = clientDeltaSchema.safeParse(record.delta);
-    if (parsed.success) {
-      const dot = operationDot(parsed.data);
-      socket.send(
-        JSON.stringify({
-          type: "reject",
-          dot,
-          reason: "rate_limited",
-          message: "rate limit exceeded",
-        }),
-      );
-      return true;
-    }
-  }
-  if (record.type === "command" && typeof record.id === "string" && record.id.length > 0) {
-    socket.send(
-      JSON.stringify({
-        type: "commandResult",
-        id: record.id,
-        ok: false,
-        reason: "rate_limited",
-        message: "rate limit exceeded",
-      }),
-    );
-    return true;
-  }
-  return false;
+  const parsed = clientMessageSchema.safeParse(json);
+  if (!parsed.success || parsed.data.type !== "hello") return null;
+  return parsed.data.guestId;
 }
 
 /**
@@ -107,6 +88,30 @@ export function registerBoardWebSocket(app: FastifyInstance, deps: WsGatewayDeps
   // CLOSING/CLOSED (например, при медленном TCP FIN или в injectWS/Duplexify,
   // где событие "close" на сервере может приходить после closeTimeout 30 с).
   const connectionsByBoard = new Map<string, Set<WebSocket>>();
+  // Rate limiter по (boardId, guestId) — открытие нескольких вкладок/сокетов
+  // одним участником не позволяет обойти лимит операций в секунду (В5).
+  const actorLimiters = new Map<string, { limiter: RateLimiter; lastSeen: number }>();
+
+  function getActorLimiter(boardId: string, guestId: string): RateLimiter {
+    const current = now();
+    const staleBefore = current - limits.rateWindowMs * 10;
+    for (const [key, entry] of actorLimiters) {
+      if (entry.lastSeen < staleBefore) actorLimiters.delete(key);
+    }
+    const key = `${boardId}:${guestId}`;
+    const existing = actorLimiters.get(key);
+    if (existing) {
+      existing.lastSeen = current;
+      return existing.limiter;
+    }
+    const limiter = createSlidingWindowLimiter({
+      max: limits.maxOpsPerSecondPerActor,
+      windowMs: limits.rateWindowMs,
+      now,
+    });
+    actorLimiters.set(key, { limiter, lastSeen: current });
+    return limiter;
+  }
 
   function pruneClosedConnections(boardId: string): Set<WebSocket> {
     let set = connectionsByBoard.get(boardId);
@@ -137,7 +142,8 @@ export function registerBoardWebSocket(app: FastifyInstance, deps: WsGatewayDeps
     (socket, request) => {
       // Вторая линия защиты (в т.ч. для app.injectWS, если он обходит preValidation).
       if (!isAllowedOrigin(request.headers.origin, request.headers.host, allowedOrigins)) {
-        socket.send(
+        safeSend(
+          socket,
           JSON.stringify({
             type: "error",
             reason: "forbidden",
@@ -151,7 +157,8 @@ export function registerBoardWebSocket(app: FastifyInstance, deps: WsGatewayDeps
       const boardId = request.params.boardId;
       const boardConnections = pruneClosedConnections(boardId);
       if (boardConnections.size >= limits.maxConnectionsPerBoard) {
-        socket.send(
+        safeSend(
+          socket,
           JSON.stringify({
             type: "error",
             reason: "rate_limited",
@@ -169,7 +176,9 @@ export function registerBoardWebSocket(app: FastifyInstance, deps: WsGatewayDeps
       sockets.set(connection, socket);
       server.open(connection, boardId);
 
-      const limiter = createSlidingWindowLimiter({
+      // До валидного `hello` действует fallback-ограничитель на сокет; после
+      // `hello` он заменяется общим лимитером `(boardId, guestId)`.
+      let limiter: RateLimiter = createSlidingWindowLimiter({
         max: limits.maxOpsPerSecondPerActor,
         windowMs: limits.rateWindowMs,
         now,
@@ -198,7 +207,8 @@ export function registerBoardWebSocket(app: FastifyInstance, deps: WsGatewayDeps
       socket.on("message", (raw) => {
         // В5, protocol.md § 1: проверка размера до преобразования в строку и разбора JSON.
         if (rawDataByteLength(raw) > limits.maxMessageBytes) {
-          socket.send(
+          safeSend(
+            socket,
             JSON.stringify({
               type: "error",
               reason: "too_large",
@@ -210,20 +220,26 @@ export function registerBoardWebSocket(app: FastifyInstance, deps: WsGatewayDeps
         }
 
         const text = raw.toString();
-        // Первое сообщение (`hello`) не расходует бюджет операций в секунду.
+        // Первое сообщение (`hello`) не расходует бюджет операций в секунду
+        // и привязывает сокет к общему лимитеру участника `(boardId, guestId)`.
         if (!sawFirstMessage) {
           sawFirstMessage = true;
-        } else if (!limiter.allow()) {
-          if (!sendRateLimitedReply(socket, text)) {
-            socket.send(
-              JSON.stringify({
-                type: "error",
-                reason: "rate_limited",
-                message: "rate limit exceeded",
-              }),
-            );
-            socket.close();
+          const guestId = extractHelloGuestId(text);
+          if (guestId !== null) {
+            limiter = getActorLimiter(boardId, guestId);
           }
+        } else if (!limiter.allow()) {
+          // Закрываем соединение без JSON.parse/zod на флуде и без постоянного
+          // `reject` (иначе клиент мог бы удалить pending-операции, REQ-023 / S7).
+          safeSend(
+            socket,
+            JSON.stringify({
+              type: "error",
+              reason: "rate_limited",
+              message: "rate limit exceeded",
+            }),
+          );
+          socket.close();
           return;
         }
 

@@ -38,7 +38,7 @@
 | setPhase | command | any | any | deny | deny |
 | resetVotes | command | any | any | deny | deny |
 | grantFacilitator | command | any | deny | deny | deny |
-| startTimer | command | any | any | deny | deny |
+| startTimer | command | phase:discuss | phase:discuss | deny | deny |
 | stopTimer | command | any | any | deny | deny |
 | revealHiddenAuthor | invariant | deny | deny | deny | deny |
 | export | rest | phase:group,vote,discuss,actions | phase:group,vote,discuss,actions | phase:group,vote,discuss,actions | phase:group,vote,discuss,actions |

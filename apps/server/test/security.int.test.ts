@@ -193,42 +193,53 @@ describe("В5: защита HTTP и WebSocket на реальном сервер
       expect(await r3.next()).toMatchObject({ type: "error", reason: "rate_limited" });
       await waitClose(ws3);
 
-      // Закрываем ws1 — дожидаемся обработки close на стороне сервера и проверяем,
-      // что слот освободился.
+      // Закрываем ws1 — дожидаемся освобождения слота на сервере.
       ws1.close();
       await waitClose(ws1);
-      await new Promise((resolve) => setTimeout(resolve, 50));
 
+      let ws4: WebSocket | null = null;
       let r4!: ReturnType<typeof reader>;
-      const ws4 = await app.injectWS(
-        `/api/boards/${boardId}/ws`,
-        {},
-        {
-          onInit: (ws) => {
-            r4 = reader(ws);
+      for (let attempt = 0; attempt < 20; attempt++) {
+        let candidateReader!: ReturnType<typeof reader>;
+        const candidate = await app.injectWS(
+          `/api/boards/${boardId}/ws`,
+          {},
+          {
+            onInit: (ws) => {
+              candidateReader = reader(ws);
+            },
           },
-        },
-      );
-      ws4.send(
-        JSON.stringify({
-          type: "hello",
-          protocol: 1,
-          guestId: ownerId,
-          displayName: "Owner",
-          actorId: crypto.randomUUID(),
-          lastSeq: null,
-        }),
-      );
-      expect((await r4.next()).type).toBe("welcome");
+        );
+        candidate.send(
+          JSON.stringify({
+            type: "hello",
+            protocol: 1,
+            guestId: ownerId,
+            displayName: "Owner",
+            actorId: crypto.randomUUID(),
+            lastSeq: null,
+          }),
+        );
+        const reply = await candidateReader.next();
+        if (reply.type === "welcome") {
+          ws4 = candidate;
+          r4 = candidateReader;
+          break;
+        }
+        await waitClose(candidate);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      expect(ws4).not.toBeNull();
+      expect(r4).toBeDefined();
       ws2.close();
-      ws4.close();
-      await Promise.all([waitClose(ws2), waitClose(ws4)]);
+      ws4?.close();
+      await Promise.all([waitClose(ws2), ...(ws4 ? [waitClose(ws4)] : [])]);
     } finally {
       await app.close();
     }
   });
 
-  it("ограничивает частоту операций на подключение и восстанавливается через 1 секунду", async () => {
+  it("ограничивает частоту на (boardId, guestId): закрывает с error=rate_limited, не шлёт reject и не обходится вторым сокетом", async () => {
     let clock = 1_700_000_000_000;
     const app = await createTestApp({ maxOpsPerSecondPerActor: 2, now: () => clock });
     try {
@@ -241,9 +252,9 @@ describe("В5: защита HTTP и WebSocket на реальном сервер
         ownerId,
       });
 
-      const ws = await app.injectWS(`/api/boards/${boardId}/ws`);
-      const r = reader(ws);
-      ws.send(
+      const ws1 = await app.injectWS(`/api/boards/${boardId}/ws`);
+      const r1 = reader(ws1);
+      ws1.send(
         JSON.stringify({
           type: "hello",
           protocol: 1,
@@ -253,11 +264,11 @@ describe("В5: защита HTTP и WebSocket на реальном сервер
           lastSeq: null,
         }),
       );
-      expect((await r.next()).type).toBe("welcome");
+      expect((await r1.next()).type).toBe("welcome");
 
       let state = empty();
       let clk = newClock(actorId);
-      const sendSticker = (text: string) => {
+      const sendSticker = (ws: WebSocket, text: string) => {
         const res = createSticker(state, clk, {
           text,
           color: "yellow",
@@ -270,31 +281,62 @@ describe("В5: защита HTTP и WebSocket на реальном сервер
       };
 
       // Первые 2 операции проходят.
-      sendSticker("one");
-      expect((await r.next()).type).toBe("ack");
-      sendSticker("two");
-      expect((await r.next()).type).toBe("ack");
+      sendSticker(ws1, "one");
+      expect((await r1.next()).type).toBe("ack");
+      sendSticker(ws1, "two");
+      expect((await r1.next()).type).toBe("ack");
 
-      // Третья в ту же секунду отклоняется rate_limited (соединение остаётся живым).
-      sendSticker("three");
-      expect(await r.next()).toMatchObject({ type: "reject", reason: "rate_limited" });
+      // Третья в ту же секунду закрывает сокет с error=rate_limited (не reject).
+      sendSticker(ws1, "three");
+      expect(await r1.next()).toMatchObject({ type: "error", reason: "rate_limited" });
+      await waitClose(ws1);
 
-      // Команда в ту же секунду тоже получает rate_limited.
-      ws.send(JSON.stringify({ type: "command", id: "cmd-rl", command: { type: "resetVotes" } }));
-      expect(await r.next()).toMatchObject({
-        type: "commandResult",
-        id: "cmd-rl",
-        ok: false,
-        reason: "rate_limited",
-      });
+      // Второй сокет с тем же guestId в ту же секунду разделяет бюджет и тоже закрывается.
+      const ws2 = await app.injectWS(`/api/boards/${boardId}/ws`);
+      const r2 = reader(ws2);
+      const actorId2 = crypto.randomUUID();
+      ws2.send(
+        JSON.stringify({
+          type: "hello",
+          protocol: 1,
+          guestId: ownerId,
+          displayName: "Owner",
+          actorId: actorId2,
+          lastSeq: null,
+        }),
+      );
+      expect((await r2.next()).type).toBe("welcome");
+      ws2.send(JSON.stringify({ type: "command", id: "cmd-rl", command: { type: "resetVotes" } }));
+      expect(await r2.next()).toMatchObject({ type: "error", reason: "rate_limited" });
+      await waitClose(ws2);
 
-      // Через 1 секунду окно очищается.
+      // Через 1 секунду окно очищается и переподключение проходит.
       clock += 1001;
-      sendSticker("four");
-      expect((await r.next()).type).toBe("ack");
+      const ws3 = await app.injectWS(`/api/boards/${boardId}/ws`);
+      const r3 = reader(ws3);
+      const actorId3 = crypto.randomUUID();
+      ws3.send(
+        JSON.stringify({
+          type: "hello",
+          protocol: 1,
+          guestId: ownerId,
+          displayName: "Owner",
+          actorId: actorId3,
+          lastSeq: null,
+        }),
+      );
+      expect((await r3.next()).type).toBe("welcome");
+      const ok = createSticker(state, newClock(actorId3), {
+        text: "after-window",
+        color: "yellow",
+        column: "start",
+        frac: "b",
+      });
+      ws3.send(JSON.stringify({ type: "op", delta: toWire(ok.delta) }));
+      expect((await r3.next()).type).toBe("ack");
 
-      ws.close();
-      await waitClose(ws);
+      ws3.close();
+      await waitClose(ws3);
     } finally {
       await app.close();
     }

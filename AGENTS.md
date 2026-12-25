@@ -365,9 +365,9 @@ OpenCode V2 **не исполняет** `.claude/settings.json` и `hooks:` из
 
 Критерии приёмки (`.opencode/skills/milestone-check/SKILL.md` § В5, задача `T-031` в `docs/tasks.md`):
 
-- [ ] `docs/security/threat-model.md` (STRIDE по компонентам схемы) и `docs/security/permissions.md` (машинно-проверяемая матрица) — черновики готовы на ветке `feat/V5-security-boundaries` (`b1b512d`); на `origin/main` пока только старая версия `permissions.md`
-- [ ] лимиты (размер сообщения 16 KiB / `maxPayload` 256 KiB, 50 подключений/доску, 20 ops/s), защита WS `Origin` (CSWSH), проверка Lamport и HTTP-заголовки безопасности заданы в конфиге сервера и влиты в `main` — локально реализованы на `feat/V5-security-boundaries`, открыты замечания ревью (`rate_limited` → `reject` теряет офлайн-очередь в `client-core`, rate limiter на сокет вместо `guestId`/`actorId`, `JSON.parse`/`zod` при флуде, `gitleaks`/`semgrep` не запускаются в CI)
-- [ ] `npm run check:perms` (и `npm run check:security`) существуют и зелёные **на `main`** — локально `check:perms` зелёный (20 действий / 276 проверок), на `origin/main` обоих скриптов ещё нет; нужно устранить расхождение по `startTimer` и слепые зоны (`dist`, `revealHiddenAuthor`, REST-роуты, неизвестный `kind`)
+- [ ] `docs/security/threat-model.md` (STRIDE по компонентам схемы) и `docs/security/permissions.md` (машинно-проверяемая матрица) — готовы на ветке `feat/V5-security-boundaries` (`b1b512d` + правки `T-031`); осталось влить в `main`
+- [ ] лимиты (размер сообщения 16 KiB / `maxPayload` 256 KiB, 50 подключений/доску, 20 ops/s по `(boardId, guestId)`), защита WS `Origin` (CSWSH), проверка Lamport, HTTP-заголовки безопасности и `gitleaks`/`semgrep` в CI — реализованы на ветке `feat/V5-security-boundaries` (все замечания ревью закрыты); осталось влить в `main` и прогнать CI
+- [ ] `npm run check:perms` (и `npm run check:security`) существуют и зелёные **на `main`** — локально зелёные (`check:perms`: 20 действий / 356 проверок, `check:security`: secrets=322 / sast=89 / audit=ok); на `origin/main` ещё не влиты
 - [ ] доказательство падения конвейера на опасном действии: **красный CI-прогон демонстрационного PR** (`gh run list --branch demo/dangerous-action`, не мёржить) — ветки и прогона ещё нет
 
 ### Этап 5 — Безопасность и свои инструменты (недели 10–13, ноябрь)

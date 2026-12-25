@@ -341,7 +341,7 @@
 ### T-031: Границы доверия, матрица прав и лимиты (веха В5)
 
 - **REQ:** infra
-- **Статус:** in-progress — коммит `b1b512d` на ветке `feat/V5-security-boundaries` (не влито в `main`); **веха В5 не закрыта**
+- **Статус:** in-progress — ветка `feat/V5-security-boundaries` (коммит `b1b512d` + правки всех замечаний ревью 2026-12-25); **веха В5 ещё не закрыта** (осталось влить PR в `main` с зелёным CI + `gitleaks`/`semgrep` и получить красный CI-прогон на `demo/dangerous-action`)
 - **Размер:** M
 - **Зависит от:** T-011, T-012, T-013, T-020, T-021, T-030
 - **Затрагивает:** `docs/security/threat-model.md`, `docs/security/permissions.md`, `tools/check-perms`, `tools/check-security`, `apps/server/src/ws/limits.ts`, `apps/server/src/ws/gateway.ts`, `apps/server/src/app.ts`, `apps/server/src/server.ts`, `.github/workflows/ci.yml`, `package.json`
@@ -352,16 +352,15 @@
   4. Есть доказательство, что конвейер падает на опасном действии: **красный CI-прогон демонстрационного PR** (`gh run list --branch demo/dangerous-action`, PR не мёржится).
   5. Закрыты критичные и средние замечания ревью от 2026-12-25 (ниже).
 - **Текущий статус (проверено 2026-12-25):**
-  - ✅ Локально созданы/обновлены `threat-model.md`, `permissions.md`, `tools/check-perms`, `tools/check-security`, `apps/server/src/ws/limits.ts`, интеграционные и unit-тесты; локально зелёные `check:trace` (27 REQ / 27 с тестами), `check:perms` (20 действий / 276 проверок), `check:security` (`secrets=321, sast=89, audit=ok`, `gitleaks`/`semgrep` пропущены).
-  - ❌ Ветка `feat/V5-security-boundaries` (`b1b512d`) не влита в `main`: на `origin/main` нет `threat-model.md`, `check:perms` и `check:security`.
+  - ✅ Все замечания ревью (High / Medium / Low) закрыты в рабочей копии на ветке `feat/V5-security-boundaries`:
+    - `client-core`: `processReject` игнорирует `reason === "rate_limited"` (не теряет `pending`, не запускает каскад ADR-0010, не откатывает часы), тест в `packages/client-core/test/reject-and-ack.test.ts`.
+    - `apps/web/src/sync/connection.ts`: порционная отправка пачек `op` (`opRateLimit`, по умолчанию 10 ops / 1 s), тест в `apps/web/test/connection.test.ts`.
+    - `apps/server/src/ws/gateway.ts`: общий rate limiter по `(boardId, guestId)` с ленивой очисткой, `error { reason: "rate_limited" }` + закрытие сокета вместо `reject` и без `JSON.parse`/`zod` на флуде, `safeSend` с проверкой `readyState === OPEN`. Обновлён `apps/server/test/security.int.test.ts` (убран `setTimeout(resolve, 50)`, добавлен тест общего лимитера на 2 сокета).
+    - `docs/security/permissions.md` и `tools/check-perms/index.mjs`: `startTimer` выровнен на `phase:discuss`; проверяются все 5 фаз для команд, свежесть `dist` по `tsconfig.tsbuildinfo`, сквозной `revealHiddenAuthor` через `createBoardServer` для всех ролей, маршруты `app.ts` (`confirm`, `404`/`403`/`409`), неизвестный `kind` даёт ошибку. Итог: 20 действий / 356 проверок.
+    - `tools/check-security/index.mjs` и `.github/workflows/ci.yml`: убрано исключение `docs/report/`, в чистоту ядер добавлен `packages/sim/src/` (кроме `cli.ts`), `stripComments` учитывает regex-литералы, добавлен режим `REQUIRE_EXTERNAL_SECURITY=1` и установка `gitleaks`/`semgrep` в CI (`SEMGREP_SEND_METRICS=off`).
+  - ✅ Полный локальный прогон `npm run check` зелёный (format 257, lint 0 ошибок, types ok, trace 27/27, perms 20/356, security 322/89/audit=ok, unit 640, int 146, sim 174+2).
+  - ❌ Изменения ещё не закоммичены и не влиты в `main`: на `origin/main` нет `threat-model.md`, `check:perms`, `check:security` и прогона CI с `gitleaks`/`semgrep`.
   - ❌ Нет ветки и красного CI-прогона `demo/dangerous-action` (обязательный критерий В5, не «по желанию»).
-- **Замечания ревью, которые нужно закрыть до мержа В5:**
-  - **High — `rate_limited` в виде `reject` теряет офлайн-очередь в `client-core`:** при переподключении `applyWelcome` шлёт весь `pending` (до `maxPending = 500`) одним всплеском; начиная с 21-й операции шлюз шлёт `reject { reason: "rate_limited" }`, а `client-core` (`processReject`) не смотрит на `reason` — удаляет операцию, каскадно сносит зависимые (ADR-0010), сохраняет обрезанный outbox и откатывает Lamport. Кроме того, `rate_limited` не входит в допустимые причины `reject` по инварианту `S7` (`docs/spec/simulator.md`). Нужен временный backoff / закрытие с `error { reason: "rate_limited" }` либо отдельная обработка retryable-отказа в `client-core`.
-  - **Medium — расхождение `permissions.md` и `handleTimer` по `startTimer`:** в матрице указано `any` для `owner`/`facilitator`, а `handleTimer` (`packages/server-core/src/handlers/command.ts`) требует фазу `discuss`. `tools/check-perms` проверяет `startTimer` только в `["discuss"]` и пропускает остальные 4 фазы.
-  - **Medium — слепые зоны `tools/check-perms/index.mjs`:** импорт из `packages/{server-core,crdt}/dist` без проверки свежести сборки; `revealHiddenAuthor` не использует переменную `role` и проверяет `projectVisible` в изоляции вместо сквозной проверки `createBoardServer`/`welcome.meta.authors`; REST-проверки реализованы regex по `service.ts` (не проверяются роуты `app.ts`, подтверждение `{ confirm: boardId }`, разница `404`/`403`); неизвестный `kind` не даёт ошибку.
-  - **Medium — слепые зоны `tools/check-security/index.mjs` и CI:** `docs/report/` исключён из поиска секретов; `gitleaks` и `semgrep` опциональны и отсутствуют как локально, так и в `.github/workflows/ci.yml`; `stripComments` не учитывает regex-литералы; чистота ядер не проверяет `packages/sim/src/` (кроме `cli.ts`).
-  - **Medium — обход rate limit и CPU-нагрузка в `apps/server/src/ws/gateway.ts`:** ограничитель создаётся на один сокет, а не на `guestId`/`actorId` (при 50 сокетах на доску даёт `50 × 20 = 1000 ops/s`); `sendRateLimitedReply` вызывает `JSON.parse` и `clientDeltaSchema.safeParse` на каждом превысившем лимит сообщении, оставляя сокет открытым.
-  - **Low:** перед `socket.send` в обработчике `message` не проверяется `socket.readyState === socket.OPEN`; в `apps/server/test/security.int.test.ts` есть `setTimeout(resolve, 50)` для ожидания закрытия сокета.
 
 ## Вопросы к спецификации
 

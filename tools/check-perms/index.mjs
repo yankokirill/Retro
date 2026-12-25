@@ -7,19 +7,55 @@
 //   - любое запрещённое действие проходит для роли/фазы/владения;
 //   - любое разрешённое действие отклоняется для роли/фазы/владения;
 //   - в REST-сервисе/роутах пропала проверка ролей или раскрытия.
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import {
-  checkPermission,
-  checkVotePermission,
-  createBoardServer,
-  createMemoryBoardStore,
-  projectVisible,
-} from "../../packages/server-core/dist/index.js";
-import { createSticker, dotKey, empty, newClock, toWire } from "../../packages/crdt/dist/index.js";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const read = (rel) => readFileSync(path.join(root, rel), "utf8");
+
+function newestSourceMtimeMs(dir) {
+  let newest = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      newest = Math.max(newest, newestSourceMtimeMs(full));
+    } else if (/\.ts$/.test(entry.name)) {
+      newest = Math.max(newest, statSync(full).mtimeMs);
+    }
+  }
+  return newest;
+}
+
+function assertFreshDist(pkgName) {
+  const pkgDir = path.join(root, "packages", pkgName);
+  const srcDir = path.join(pkgDir, "src");
+  const distFile = path.join(pkgDir, "dist", "index.js");
+  const buildInfoFile = path.join(pkgDir, "tsconfig.tsbuildinfo");
+  if (!existsSync(distFile)) {
+    console.error(
+      `check:perms: отсутствует ${path.relative(root, distFile)} — запустите npm run check:types`,
+    );
+    process.exit(1);
+  }
+  const markerFile = existsSync(buildInfoFile) ? buildInfoFile : distFile;
+  const srcTime = newestSourceMtimeMs(srcDir);
+  const markerTime = statSync(markerFile).mtimeMs;
+  if (srcTime > markerTime) {
+    console.error(
+      `check:perms: сборка packages/${pkgName}/dist устарела (src новее ${path.basename(markerFile)}) — запустите npm run check:types`,
+    );
+    process.exit(1);
+  }
+}
+
+assertFreshDist("crdt");
+assertFreshDist("server-core");
+
+const { checkPermission, checkVotePermission, createBoardServer, createMemoryBoardStore } =
+  await import("../../packages/server-core/dist/index.js");
+const { createSticker, empty, newClock, toWire } = await import(
+  "../../packages/crdt/dist/index.js"
+);
 
 const ROLES = ["owner", "facilitator", "participant", "viewer"];
 const PHASES = ["collect", "group", "vote", "discuss", "actions"];
@@ -208,8 +244,7 @@ for (const row of rows) {
     }
   } else if (row.kind === "command") {
     for (const role of ROLES) {
-      const phasesToCheck = row.action === "startTimer" ? ["discuss"] : ["group"];
-      for (const phase of phasesToCheck) {
+      for (const phase of PHASES) {
         checks++;
         const expected = isAllowedByRule(row.rules[role], phase, true);
         const actual = await runCommandViaBoardServer(role, phase, row.action);
@@ -221,35 +256,120 @@ for (const row of rows) {
       }
     }
   } else if (row.kind === "invariant" && row.action === "revealHiddenAuthor") {
-    // Ни одна роль (включая owner) не должна видеть чужой стикер в collect.
-    const authorGuestId = crypto.randomUUID();
-    const { delta, dot } = createSticker(empty(), newClock(crypto.randomUUID()), {
-      text: "secret feedback",
-      color: "yellow",
-      column: "start",
-      frac: "a",
-    });
-    const stickerId = dotKey(dot);
-    const wire = toWire(delta);
-    const authorOf = (id) => (id === stickerId ? authorGuestId : undefined);
+    // Сквозная проверка через createBoardServer: ни одна роль (включая owner)
+    // не должна получить ни live broadcast, ни authors/ops в welcome до reveal.
     for (const role of ROLES) {
       checks++;
-      const viewerGuestId = crypto.randomUUID();
-      const projected = projectVisible(wire, authorOf, viewerGuestId);
-      const leaked = projected.created.length > 0 || projected.entries.length > 0;
-      if (leaked) {
-        errors.push(`INVARIANT revealHiddenAuthor (role=${role}): чужой стикер утёк до reveal`);
+      const store = createMemoryBoardStore();
+      const boardId = crypto.randomUUID();
+      const ownerId = crypto.randomUUID();
+      const authorGuestId = crypto.randomUUID();
+      const viewerGuestId = role === "owner" ? ownerId : crypto.randomUUID();
+      const authorActorId = crypto.randomUUID();
+
+      store.createBoard({
+        id: boardId,
+        title: "reveal invariant",
+        ownerId,
+        ownerName: "Owner",
+        voteLimit: 3,
+      });
+      store.addMember(boardId, authorGuestId, "participant", "Alice");
+      if (role !== "owner") {
+        store.addMember(boardId, viewerGuestId, role, `Viewer-${role}`);
+      }
+
+      const server = createBoardServer({
+        store,
+        voterToken: (b, g) => `tok:${b}:${g}`,
+        now: () => 1_700_000_000_000,
+      });
+
+      const authorConn = "conn-author";
+      const viewerConn = "conn-viewer";
+      server.open(authorConn, boardId);
+      server.open(viewerConn, boardId);
+      await server.receive(
+        authorConn,
+        JSON.stringify({
+          type: "hello",
+          protocol: 1,
+          guestId: authorGuestId,
+          displayName: "Alice",
+          actorId: authorActorId,
+          lastSeq: null,
+        }),
+      );
+      await server.receive(
+        viewerConn,
+        JSON.stringify({
+          type: "hello",
+          protocol: 1,
+          guestId: viewerGuestId,
+          displayName: `Viewer-${role}`,
+          actorId: crypto.randomUUID(),
+          lastSeq: null,
+        }),
+      );
+
+      const { delta } = createSticker(empty(), newClock(authorActorId), {
+        text: "secret feedback",
+        color: "yellow",
+        column: "start",
+        frac: "a",
+      });
+      const opRes = await server.receive(
+        authorConn,
+        JSON.stringify({ type: "op", delta: toWire(delta) }),
+      );
+      const liveToViewer = opRes.outgoing.filter((m) => m.to === viewerConn);
+      if (liveToViewer.length > 0) {
+        errors.push(`INVARIANT revealHiddenAuthor (role=${role}): чужой стикер утёк в broadcast`);
+      }
+
+      const reconnectConn = "conn-viewer-reconnect";
+      server.open(reconnectConn, boardId);
+      const reconnectRes = await server.receive(
+        reconnectConn,
+        JSON.stringify({
+          type: "hello",
+          protocol: 1,
+          guestId: viewerGuestId,
+          displayName: `Viewer-${role}`,
+          actorId: crypto.randomUUID(),
+          lastSeq: null,
+        }),
+      );
+      const welcome = reconnectRes.outgoing
+        .map((m) => JSON.parse(m.raw))
+        .find((m) => m.type === "welcome");
+      if (
+        welcome?.meta.revealed !== false ||
+        Object.keys(welcome.meta.authors).length > 0 ||
+        welcome.ops.length > 0
+      ) {
+        errors.push(
+          `INVARIANT revealHiddenAuthor (role=${role}): чужой стикер или автор утёк в welcome`,
+        );
       }
     }
   } else if (row.kind === "rest") {
-    // Структурная проверка наличия ролей/гейтов в REST-сервисе.
+    // Структурная проверка ролей/гейтов и кодов ответа в REST-сервисе и роутах app.ts.
     const serviceSrc = read("apps/server/src/boards/service.ts");
+    const appSrc = read("apps/server/src/app.ts");
     checks++;
     if (row.action === "export") {
       if (!/phase\s*===\s*"collect"[\s\S]{0,120}not_revealed/.test(serviceSrc)) {
         errors.push(
           "REST export: в boards/service.ts не найден отказ not_revealed для фазы collect",
         );
+      }
+      if (
+        !/\/api\/boards\/:boardId\/export[\s\S]{0,900}not_found[\s\S]{0,160}404[\s\S]{0,300}not_revealed[\s\S]{0,200}409/.test(
+          appSrc,
+        )
+      ) {
+        errors.push("REST export: в app.ts не найдена связка 404 (not_found) и 409 (not_revealed)");
       }
     } else if (row.action === "listMembers") {
       if (
@@ -261,6 +381,15 @@ for (const row of rows) {
           "REST listMembers: в boards/service.ts не найден запрет для participant/viewer в collect",
         );
       }
+      if (
+        !/\/api\/boards\/:boardId\/members[\s\S]{0,900}not_found[\s\S]{0,160}404[\s\S]{0,300}forbidden[\s\S]{0,200}403/.test(
+          appSrc,
+        )
+      ) {
+        errors.push(
+          "REST listMembers: в app.ts не найдена связка 404 (not_found) и 403 (forbidden)",
+        );
+      }
     } else if (row.action === "deleteBoard" || row.action === "restoreBoard") {
       const fnName = row.action;
       const fnStart = serviceSrc.indexOf(`export async function ${fnName}`);
@@ -268,7 +397,30 @@ for (const row of rows) {
       if (!/role\s*!==\s*"owner"/.test(fnSlice)) {
         errors.push(`REST ${row.action}: в boards/service.ts не найдена проверка role !== "owner"`);
       }
+      if (row.action === "deleteBoard") {
+        if (
+          !/app\.delete[\s\S]{0,700}parsed\.data\.confirm\s*!==\s*boardId\.data[\s\S]{0,700}not_found[\s\S]{0,160}404[\s\S]{0,300}forbidden[\s\S]{0,200}403/.test(
+            appSrc,
+          )
+        ) {
+          errors.push(
+            "REST deleteBoard: в app.ts не найдена проверка confirm: boardId и связка 404/403",
+          );
+        }
+      } else if (
+        !/\/api\/boards\/:boardId\/restore[\s\S]{0,900}not_found[\s\S]{0,160}404[\s\S]{0,300}forbidden[\s\S]{0,200}403/.test(
+          appSrc,
+        )
+      ) {
+        errors.push(
+          "REST restoreBoard: в app.ts не найдена связка 404 (not_found) и 403 (forbidden)",
+        );
+      }
+    } else {
+      errors.push(`Неизвестное REST-действие в матрице: "${row.action}"`);
     }
+  } else {
+    errors.push(`Неизвестный kind "${row.kind}" для действия "${row.action}"`);
   }
 }
 

@@ -1467,3 +1467,21 @@
   4. Процессные критерии В5: ветка `feat/V5-security-boundaries` (`b1b512d`) не влита в `main` (`check:perms` и `check:security` отсутствуют на `origin/main`); отсутствует обязательный красный CI-прогон демонстрационного PR (`demo/dangerous-action`).
   5. Dev-уязвимости `npm audit` (13 moderate, 1 critical в `vite`) вне `--omit=dev`.
 - **Цена:** не измерялась
+
+## 2026-12-25 — T-031: закрытие замечаний ревью В5
+
+- **PR / коммиты:** ветка `feat/V5-security-boundaries` (поверх `3761c52`, рабочие изменения готовы к коммиту/PR)
+- **Модели:** `google/gemini-helium`
+- **Скиллы:** —
+- **Агенты:** —
+- **MCP:** —
+- **Что сделал агент:**
+  - `packages/client-core/src/client.ts` + `test/reject-and-ack.test.ts`: `reject` с `reason === "rate_limited"` больше не удаляет операцию из `pending`, не запускает каскад ADR-0010 и не откатывает часы.
+  - `apps/web/src/sync/connection.ts` + `test/connection.test.ts`: порционная отправка пачек `op` (`opRateLimit`, по умолчанию 10 ops / 1 s), очистка таймера/очереди на `onclose`/`close`.
+  - `apps/server/src/ws/gateway.ts` + `test/security.int.test.ts`: общий rate limiter на `(boardId, guestId)` с ленивой очисткой устаревших записей; убран `sendRateLimitedReply` (`JSON.parse`/`zod` на флуде); при превышении частоты отправляется `error { reason: "rate_limited" }` и сокет закрывается; все отправки в обработчике `message` идут через `safeSend` (`readyState === OPEN`). В интеграционном тесте убран `setTimeout(resolve, 50)` и добавлена проверка общего лимита на 2 сокета с одним `guestId`.
+  - `docs/security/permissions.md` и `tools/check-perms/index.mjs`: `startTimer` для `owner`/`facilitator` исправлен на `phase:discuss`; команды проверяются по всем 5 фазам; добавлена проверка свежести `dist` по `tsconfig.tsbuildinfo`, сквозная проверка `revealHiddenAuthor` через `createBoardServer` для всех ролей, структурная проверка маршрутов `apps/server/src/app.ts` (`confirm`, `404`/`403`/`409`) и ошибка на неизвестный `kind`.
+  - `tools/check-security/index.mjs` и `.github/workflows/ci.yml`: снято исключение `docs/report/` из поиска секретов; в проверку чистоты ядер добавлен `packages/sim/src/` (кроме `cli.ts`); `stripComments` теперь обрабатывает regex-литералы; добавлен `REQUIRE_EXTERNAL_SECURITY=1` и установка `gitleaks` (v8.24.2) + `semgrep` (`pipx`) в CI с `SEMGREP_SEND_METRICS=off`.
+- **Находки по ходу:** первая версия проверки свежести `dist` сравнивала `src/` с `dist/index.js`, что дало ложное срабатывание сразу после `tsc -b` (TypeScript incremental build хранит актуальность в `tsconfig.tsbuildinfo` и не переписывает `dist/index.js`, когда меняется другой модуль пакета). Переключено на `tsconfig.tsbuildinfo`.
+- **Проверено:** `npm run check` целиком зелёный (`check:format` 257, `check:lint` 0 ошибок / 14 старых предупреждений / 2 info, `check:types`, `check:trace` 27/27, `check:perms` 20 действий / 356 проверок, `check:security` secrets=322 / sast=89 / audit=ok / gitleaks и semgrep локально пропущены, `test:unit` 640 passed, `test:int` 9 файлов / 146 passed, `test:sim` 42 файла / 174 + 2 passed).
+- **Осталось для закрытия В5:** закоммитить и открыть PR `feat/V5-security-boundaries` → зелёный CI (включая `gitleaks`/`semgrep`) → мерж в `main` → демо-ветка `demo/dangerous-action` с намеренным нарушением `permissions.md` и красный CI-прогон.
+- **Цена:** не измерялась

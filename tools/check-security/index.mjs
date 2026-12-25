@@ -27,10 +27,26 @@ function trackedFiles() {
   return out.split("\0").filter(Boolean);
 }
 
-/** Удаляет строчные и блочные комментарии JS/TS, не трогая строковые литералы (в т.ч. https://). */
+/** Удаляет строчные и блочные комментарии JS/TS, не трогая строковые и regex-литералы. */
 function stripComments(source) {
+  const REGEX_KEYWORDS = new Set([
+    "return",
+    "throw",
+    "case",
+    "in",
+    "of",
+    "typeof",
+    "void",
+    "delete",
+    "await",
+    "yield",
+    "new",
+    "else",
+    "do",
+  ]);
   let out = "";
   let i = 0;
+  let canStartRegex = true;
   while (i < source.length) {
     const ch = source[i];
     const next = source[i + 1];
@@ -50,6 +66,7 @@ function stripComments(source) {
         }
         i++;
       }
+      canStartRegex = false;
     } else if (ch === "/" && next === "/") {
       i += 2;
       while (i < source.length && source[i] !== "\n") i++;
@@ -57,8 +74,51 @@ function stripComments(source) {
       i += 2;
       while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) i++;
       i += 2;
+    } else if (ch === "/" && canStartRegex) {
+      // Regex-литерал: не путаем с делением и комментарием внутри `/.../`.
+      out += ch;
+      i++;
+      let inClass = false;
+      while (i < source.length) {
+        const c = source[i];
+        out += c;
+        if (c === "\\") {
+          i++;
+          if (i < source.length) out += source[i];
+        } else if (c === "[") {
+          inClass = true;
+        } else if (c === "]") {
+          inClass = false;
+        } else if (c === "/" && !inClass) {
+          i++;
+          break;
+        } else if (c === "\n") {
+          i++;
+          break;
+        }
+        i++;
+      }
+      canStartRegex = false;
+    } else if (/[A-Za-z_$]/.test(ch)) {
+      let word = "";
+      while (i < source.length && /[A-Za-z0-9_$]/.test(source[i])) {
+        word += source[i];
+        i++;
+      }
+      out += word;
+      canStartRegex = REGEX_KEYWORDS.has(word);
+    } else if (/[0-9]/.test(ch)) {
+      while (i < source.length && /[0-9._eExXbBoOa-fA-Fn]/.test(source[i])) {
+        out += source[i];
+        i++;
+      }
+      canStartRegex = false;
+    } else if (/\s/.test(ch)) {
+      out += ch;
+      i++;
     } else {
       out += ch;
+      canStartRegex = !")]}".includes(ch);
       i++;
     }
   }
@@ -82,7 +142,7 @@ for (const rel of files) {
     continue;
   }
   if (!/\.(ts|tsx|js|mjs|cjs|json|yml|yaml|md|env|example|sql|sh)$/.test(rel)) continue;
-  if (rel.startsWith("docs/report/") || rel.endsWith("package-lock.json")) continue;
+  if (rel.endsWith("package-lock.json")) continue;
   const full = path.join(root, rel);
   if (!existsSync(full)) continue;
   const content = readFileSync(full, "utf8");
@@ -113,17 +173,17 @@ const CODE_RULES = [
   {
     name: "Date.now() in pure core",
     re: /\bDate\.now\s*\(/,
-    scope: /^packages\/(crdt|server-core|client-core)\/src\//,
+    scope: /^packages\/(crdt|server-core|client-core|sim)\/src\/(?!cli\.ts$)/,
   },
   {
     name: "Math.random() in pure core",
     re: /\bMath\.random\s*\(/,
-    scope: /^packages\/(crdt|server-core|client-core)\/src\//,
+    scope: /^packages\/(crdt|server-core|client-core|sim)\/src\/(?!cli\.ts$)/,
   },
   {
     name: "child_process in pure core",
     re: /node:child_process|["']child_process["']/,
-    scope: /^packages\/(crdt|server-core|client-core)\/src\//,
+    scope: /^packages\/(crdt|server-core|client-core|sim)\/src\/(?!cli\.ts$)/,
   },
 ];
 
@@ -143,7 +203,9 @@ for (const rel of files) {
   }
 }
 
-// 3. Опциональные внешние сканеры: gitleaks и semgrep.
+// 3. Опциональные внешние сканеры: gitleaks и semgrep (в CI обязательны при REQUIRE_EXTERNAL_SECURITY=1).
+const requireExternal =
+  process.argv.includes("--require-external") || process.env.REQUIRE_EXTERNAL_SECURITY === "1";
 const externalStatus = [];
 if (hasBinary("gitleaks")) {
   const res = spawnSync("gitleaks", ["detect", "--no-banner", "--source", "."], {
@@ -154,17 +216,24 @@ if (hasBinary("gitleaks")) {
   if (res.status !== 0) errors.push("gitleaks обнаружил потенциальные секреты");
 } else {
   externalStatus.push("gitleaks=skipped(not installed)");
+  if (requireExternal) errors.push("gitleaks не установлен (требуется в CI)");
 }
 
 if (hasBinary("semgrep")) {
-  const res = spawnSync("semgrep", ["--config", "auto", "--error", "apps", "packages"], {
-    cwd: root,
-    stdio: "inherit",
-  });
+  const res = spawnSync(
+    "semgrep",
+    ["--config", "p/typescript", "--config", "p/javascript", "--error", "apps", "packages"],
+    {
+      cwd: root,
+      stdio: "inherit",
+      env: { ...process.env, SEMGREP_SEND_METRICS: "off" },
+    },
+  );
   externalStatus.push(`semgrep=${res.status === 0 ? "ok" : "fail"}`);
   if (res.status !== 0) errors.push("semgrep обнаружил проблемы безопасности");
 } else {
   externalStatus.push("semgrep=skipped(not installed)");
+  if (requireExternal) errors.push("semgrep не установлен (требуется в CI)");
 }
 
 // 4. npm audit (продакшн-зависимости, уровень high+).

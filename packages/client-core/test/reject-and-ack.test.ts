@@ -198,4 +198,32 @@ describe("H3 (simulator.md § 12) — vote и его unvote делят один 
     expect(client.inspect().pending).toEqual([]);
     expect(client.inspect().rejections).toEqual(afterReject.rejections);
   });
+
+  it("REQ-023: reject с reason=rate_limited не удаляет pending, не запускает каскад и не пишет rejections", () => {
+    const { client, ports } = welcomedClient();
+    const created = client.act(stickerIntent("a", "не терять"));
+    if (!created.ok) throw new Error("act должен был пройти");
+    const createdDot = operationDot(parseOp(created.send[0] as string).delta);
+    const id = firstItemId(client.inspect().view, "start");
+    const edited = client.act({ type: "editText", id, text: "правка поверх" });
+    if (!edited.ok) throw new Error("edit должен был пройти");
+
+    const pendingBefore = client.inspect().pending;
+    const outboxBefore = ports.outboxStore.read();
+
+    const followUp = client.receive(
+      JSON.stringify({
+        type: "reject",
+        dot: createdDot,
+        reason: "rate_limited",
+        message: "too fast",
+      }),
+    );
+
+    expect(followUp).toEqual([]);
+    const snap = client.inspect();
+    expect(snap.pending).toEqual(pendingBefore);
+    expect(snap.rejections).toEqual([]);
+    expect(ports.outboxStore.read()).toEqual(outboxBefore);
+  });
 });
