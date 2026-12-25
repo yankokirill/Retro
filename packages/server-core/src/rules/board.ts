@@ -50,6 +50,7 @@ export type ResetVotesCheckResult = "ok" | "forbidden";
 
 /** REQ-016. Только роль — сам массовый отзыв (по одному `unvote` на активный голос) делает `handlers/command.ts`. */
 export function checkResetVotes(role: Role | null): ResetVotesCheckResult {
-  if (role !== "owner" && role !== "facilitator") return "forbidden";
+  // DEMO (demo/dangerous-action): намеренная уязвимость для проверки падения CI (В5).
+  if (role !== "owner" && role !== "facilitator" && role !== "participant") return "forbidden";
   return "ok";
 }
