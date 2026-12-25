@@ -1,50 +1,64 @@
 # Матрица прав
 
-- **Статус:** первая версия, T-011 (V6, `docs/spec/consistency-model.md` § 7)
-- **Источник:** `CLAUDE.md` § 5 (черновик) — этот файл его уточняет по фазам и заменяет как источник истины для `tools/check-perms` (появится позже, не в T-011)
-- **Реализация:** `packages/server-core/src/rules/permissions.ts` (`classifyAction`, `checkPermission`) — для операций над стикерами/action item; `packages/server-core/src/rules/board.ts` `checkSetPhase` — для смены фазы (не CRDT-операция, поэтому отдельно). Оба перенесены из `apps/server` при T-024 (было `apps/server/src/ops/permissions.ts` и `apps/server/src/boards/service.ts`; тех файлов больше нет, найдено независимой проверкой 2026-09-22)
+- **Статус:** актуально для вехи В5 (сверяется машиной через `npm run check:perms` / `tools/check-perms/index.mjs`)
+- **Источники:** `docs/spec/requirements.md`, `docs/spec/protocol.md`, `docs/spec/consistency-model.md` § 7 (V6, V7), `AGENTS.md` § 5
+- **Реализация:**
+  - операции CRDT (V6): `packages/server-core/src/rules/permissions.ts` (`classifyAction`, `checkPermission`);
+  - голоса (V7): `packages/server-core/src/rules/votes.ts` (`checkVotePermission`, `checkVoteLimit`, `checkVoteOwnership`);
+  - команды метаданных доски: `packages/server-core/src/rules/board.ts` (`resolveRole`, `checkSetPhase`, `checkResetVotes`) и `packages/server-core/src/handlers/command.ts` (`handleGrantFacilitator`, `handleTimer`);
+  - видимость авторов до `reveal`: `packages/server-core/src/rules/visibility.ts` (`projectVisible`, `projectHidden`), `packages/server-core/src/handlers/hello.ts`, `packages/server-core/src/handlers/op.ts`, `packages/server-core/src/handlers/command.ts`;
+  - REST-эндпоинты: `apps/server/src/app.ts` и `apps/server/src/boards/service.ts` (`listMembers`, `exportBoard`, `deleteBoard`, `restoreBoard`).
 
 ## Роли
 
-`owner` (создатель доски) и `facilitator` (назначается owner'ом, REQ-003) — везде одинаковые права в этой матрице, кроме удаления доски (REQ-021, вне T-011: только `owner`). `participant` — ограничен фазой и, для части действий, владением сущностью. `viewer` — только чтение, ни одно действие ниже ему не разрешено.
+- `owner` — создатель доски (`boards.owner_id`). Единственная роль, которой доступны `grantFacilitator`, `deleteBoard` и `restoreBoard`.
+- `facilitator` — назначается владельцем (REQ-003). В остальном совпадает с `owner`.
+- `participant` — ограничена фазой и (для правки стикера и перемещения в `collect`) владением сущностью.
+- `viewer` — только чтение. Ни одна мутация доски или команда ей не разрешена.
 
-## Матрица (реализовано в T-011)
+## Машинно-проверяемая матрица
 
-| Действие | owner / facilitator | participant | viewer |
-|---|---|---|---|
-| создать стикер | ✅ любая фаза | ✅ только `collect`, `group` | ❌ |
-| создать action item | ✅ любая фаза | ✅ только `discuss`, `actions` | ❌ |
-| редактировать текст, назначить ответственного, отметить выполненным, удалить action item (T-019, REQ-017 кр. 2, REQ-018, REQ-019 кр. 1) | ✅ любая фаза | ✅ только `discuss`, `actions`, владение не требуется (у action item нет автора) | ❌ |
-| редактировать содержимое стикера (`text`/`color`/`deleted`) | ✅ любая фаза, любой стикер | ✅ только `collect`/`group`, **только свой** стикер | ❌ |
-| переместить стикер (`place`) | ✅ любая фаза, любой стикер | ✅ фаза `collect` — **только свой**; фаза `group` — любой, владение не требуется | ❌ |
-| назначить/снять группу у стикера (`group`) | ✅ любая фаза, любой стикер | ✅ только фаза `group`, владение не требуется | ❌ |
-| создать/переименовать группу, переместить, удалить/восстановить группу (T-016, REQ-012/013) | ✅ любая фаза | ✅ только фаза `group`, владение не требуется (у группы нет автора) | ❌ |
-| сменить фазу доски | ✅ (см. необратимость ниже) | ❌ | ❌ |
-| проголосовать / отозвать голос (T-012, V7) | ✅ любая фаза | ✅ только фаза `vote`, ≤ `voteLimit` активных голосов, отзыв — только свой | ❌ |
-| сбросить голоса (`resetVotes`, T-012) | ✅ | ❌ | ❌ |
+Блок между маркерами парсится `tools/check-perms/index.mjs` и проверяется против реальных функций и обработчиков `@retro/server-core` по всем сочетаниям `роль × фаза × владение`.
 
-Причины отказа (`docs/spec/protocol.md` § 5): роль не позволяет действие в принципе (`viewer` — всегда; `participant` на действие, которое ему в принципе не разрешено вне зависимости от фазы, например `setPhase`) → `forbidden`. Роль в принципе позволяет, но не в текущей фазе → `wrong_phase`. Отдельно — `participant` правит **чужой** стикер (в правильной фазе) → `forbidden` (это про владение, не про фазу).
+Формат ячеек: `deny` | `any` | `phase:a,b` | `phase:a,b;own` | `phase:collect(own),group`.
 
-**Необратимость `collect`** (REQ-004 кр. 2): попытка установить фазу `collect`, когда доска уже её покидала (т.е. текущая фаза — не `collect`) → `irreversible_phase`, независимо от роли (хотя до этой проверки уже отсеются `participant`/`viewer` по роли).
+<!-- PERMS_MATRIX_START -->
+| action | kind | owner | facilitator | participant | viewer |
+| --- | --- | --- | --- | --- | --- |
+| createSticker | crdt | any | any | phase:collect,group | deny |
+| createAction | crdt | any | any | phase:discuss,actions | deny |
+| editAction | crdt | any | any | phase:discuss,actions | deny |
+| editSticker | crdt | any | any | phase:collect,group;own | deny |
+| moveSticker | crdt | any | any | phase:collect(own),group | deny |
+| assignGroup | crdt | any | any | phase:group | deny |
+| createGroup | crdt | any | any | phase:group | deny |
+| editGroup | crdt | any | any | phase:group | deny |
+| vote | vote | any | any | phase:vote | deny |
+| unvote | vote | any | any | phase:vote | deny |
+| setPhase | command | any | any | deny | deny |
+| resetVotes | command | any | any | deny | deny |
+| grantFacilitator | command | any | deny | deny | deny |
+| startTimer | command | any | any | deny | deny |
+| stopTimer | command | any | any | deny | deny |
+| revealHiddenAuthor | invariant | deny | deny | deny | deny |
+| export | rest | phase:group,vote,discuss,actions | phase:group,vote,discuss,actions | phase:group,vote,discuss,actions | phase:group,vote,discuss,actions |
+| listMembers | rest | any | any | phase:group,vote,discuss,actions | phase:group,vote,discuss,actions |
+| deleteBoard | rest | any | deny | deny | deny |
+| restoreBoard | rest | any | deny | deny | deny |
+<!-- PERMS_MATRIX_END -->
 
-**«Свой стикер»** — автор записывается на сервере при создании (`apps/server/src/ops/authors.ts`, таблица `authors`), CRDT-состояние авторства не несёт (`protocol.md` § 2). Определяется один раз и не пересчитывается.
+## Пояснения и причины отказа
 
-**Исправление (`fix/T-011-op-single-entity`, находка 2 code-review):** поле `place` изначально гейтилось наравне с `text`/`color`/`deleted` — участнику требовалось владение в обеих разрешённых фазах. REQ-011 и черновик матрицы `CLAUDE.md` § 5 («перемещать/группировать ... ✅ (group)») требуют, чтобы в фазе `group` перемещать можно было любой стикер, как и назначать группу — раньше это давало `forbidden`. Исправлено: `place` классифицируется отдельно от `text`/`color`/`deleted` (`moveSticker`, не `editSticker`); в фазе `collect` владение по-прежнему требуется (согласуется с тем, что до `reveal` чужие стикеры не видны, REQ-006), в фазе `group` — нет.
+Причины отказа (`docs/spec/protocol.md` § 5):
 
-## Сознательно не в T-011
+- роль не позволяет действие в принципе (`viewer` — на любую мутацию; `participant` — на `setPhase`, `resetVotes`, `grantFacilitator`, `startTimer`, `stopTimer`; `facilitator` — на `grantFacilitator`, `deleteBoard`, `restoreBoard`) → `forbidden`;
+- роль позволяет действие, но не в текущей фазе → `wrong_phase`;
+- `participant` правит чужой стикер или перемещает чужой стикер в фазе `collect` → `forbidden`;
+- попытка вернуть фазу в `collect` после ухода из неё (необратимость `reveal`, REQ-004 кр. 2) → `irreversible_phase`.
 
-Эти действия не входят в `classifyAction` (V6) — либо гейтятся отдельным путём, либо ещё не реализованы:
+Дополнительные инварианты, проверяемые вне простой таблицы `роль × фаза`:
 
-| Действие | Где появится |
-|---|---|
-| `startTimer`/`stopTimer` (`owner`/`facilitator`, фаза `discuss`), `grantFacilitator` (только `owner`) через WS | реализовано в T-030, `protocol.md` § 6 «Команды метаданных» |
-| удаление/восстановление доски (REQ-021) | реализовано в T-021 (`DELETE /api/boards/:boardId`, `POST /api/boards/:boardId/restore` в `apps/server`, только `owner`; посторонний → `404`, участник не-owner → `403`) |
-| видимость до `reveal` (REQ-006, `proj_u`) | реализовано в T-013 |
-
-## Голоса (T-012, V7)
-
-`apps/server/src/ops/votes.ts`: `checkVotePermission` — роль/фаза (owner/facilitator всегда; participant только в фазе `vote`; viewer никогда); `checkVoteLimit` — лимит `voteLimit` активных голосов на `voterToken` **и** что `WireDelta.votes[0].user` — voterToken именно этого соединения, не чужой (иначе участник мог бы голосовать «от имени» чужого анонимного токена и обойти собственный лимит); `checkVoteOwnership` — `unvote` отзывает голос, который существует, ещё активен и принадлежит этому `voterToken`. `resetVotes` (`boards/service.ts`) — роль owner/facilitator, сам массовый отзыв (по одному `unvote` на активный голос) — в `ws/gateway.ts`.
-
-## Как проверяется машиной
-
-Юнит-тесты `checkPermission`/`classifyAction` (`apps/server/test/permissions.test.ts`) — таблица роль × фаза × действие × владение. Интеграционные тесты (`apps/server/test/ws.int.test.ts`) — что `reject`/`commandResult` реально доходят по WS с правильной причиной. Автоматическая сверка этого файла с кодом (`tools/check-perms`, CLAUDE.md § 6 `check:perms`) — не в T-011.
+- **«Свой стикер»** — автор записывается один раз на сервере при создании (`apps/server/src/ops/authors.ts`, таблица `authors`). CRDT-состояние авторства не несёт (`protocol.md` § 2).
+- **Голоса (V7)** — `checkVoteLimit` проверяет лимит `voteLimit` активных голосов на `voterToken` **и** совпадение `WireDelta.votes[0].user` с `voterToken` соединения; `checkVoteOwnership` проверяет, что `unvote` отзывает существующий активный голос этого же `voterToken` (ADR-0008).
+- **Раскрытие автора скрытого стикера до `reveal`** — запрещено всем, включая `owner`: `projectVisible` фильтрует чужие стикеры из `welcome` и живой рассылки в фазе `collect`, `BoardMeta.authors` пуст до `reveal`, `GET /api/boards/:boardId/export` возвращает `409 not_revealed`, `GET /api/boards/:boardId/members` возвращает `403` для `participant`/`viewer` до `reveal`.
+- **Удаление/восстановление доски (REQ-021)** — `DELETE /api/boards/:boardId` требует подтверждение `{ confirm: boardId }`; soft delete на 7 дней, затем фоновая очистка `purgeDeletedBoards`. Постороннему (не участнику) все REST-эндпоинты доски возвращают `404` (доска не «нащупывается» по `boardId`, ADR-0007).

@@ -362,9 +362,9 @@ OpenCode V2 **не исполняет** `.claude/settings.json` и `hooks:` из
 - [ ] агент `spec-reviewer` → `docs/review/…md` **с найденными расхождениями**; расхождения заведены как задачи и исправлены (или спецификация уточнена через ADR)
 
 ### Этап 4 — В5 «Границы и цена» (неделя 9, 27.10)
-- [ ] `docs/security/threat-model.md` (STRIDE по компонентам схемы), `permissions.md`
-- [ ] роли, авторизация (гостевая сессия по ссылке + владелец), rate limits, лимиты размера, проверка Lamport
-- [ ] `check:perms`: **конвейер падает на попытке опасного действия** (демо: PR, где participant может сбросить голоса → красный CI)
+- [x] `docs/security/threat-model.md` (STRIDE по компонентам схемы), `docs/security/permissions.md` (машинно-проверяемая матрица)
+- [x] роли, авторизация (гостевая сессия по ссылке + владелец), защита WS `Origin` (CSWSH), лимиты размера (16 KiB / `maxPayload` 256 KiB), подключений (50/доску) и частоты (20 ops/s), проверка Lamport, базовые HTTP-заголовки безопасности, `check:security`
+- [x] `tools/check-perms` (`npm run check:perms` в `npm run check`): динамически сверяет матрицу с `checkPermission`, `checkVotePermission`, `createBoardServer` (`setPhase`, `resetVotes`, `grantFacilitator`, `startTimer`, `stopTimer`) и инвариантом скрытых авторов; демо-PR с красным CI — по желанию отдельно (ветка `feat/V5-security-boundaries`)
 
 ### Этап 5 — Безопасность и свои инструменты (недели 10–13, ноябрь)
 - [ ] тесты-атаки по всем векторам модели угроз, `check:security`, подложенная уязвимость, на которой CI падает (бонус)

@@ -15,13 +15,18 @@ import fp from "fastify-plugin";
 import type { Db } from "./boards/service.js";
 import * as boardsService from "./boards/service.js";
 import { registerBoardWebSocket } from "./ws/gateway.js";
+import { DEFAULT_WS_LIMITS, type WsLimits } from "./ws/limits.js";
 
 export interface AppDeps {
   readonly db?: Db;
   /** `VOTER_TOKEN_SECRET` — обязателен вместе с `db`, чтобы поднять WS-маршрут (T-009). */
   readonly voterTokenSecret?: string;
-  /** Источник времени для окна восстановления доски (T-021); по умолчанию `Date.now`. */
+  /** Источник времени для окна восстановления доски (T-021) и rate limiter (В5); по умолчанию `Date.now`. */
   readonly now?: () => number;
+  /** Явно разрешённые `Origin` для WS-подключений (В5, CSWSH), помимо same-origin. */
+  readonly allowedOrigins?: readonly string[];
+  /** Переопределение лимитов WS-шлюза (В5); по умолчанию `DEFAULT_WS_LIMITS`. */
+  readonly wsLimits?: Partial<WsLimits>;
 }
 
 function requireDb(db: Db | undefined): Db {
@@ -50,6 +55,17 @@ function requireGuestId(
  */
 export function buildApp(deps: AppDeps = {}): FastifyInstance {
   const app = Fastify({ logger: true });
+
+  // В5: базовые защитные заголовки для всех HTTP-ответов (API отдаёт только JSON).
+  app.addHook("onSend", async (_request, reply, payload) => {
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("Referrer-Policy", "strict-origin-when-cross-origin");
+    reply.header("X-Frame-Options", "DENY");
+    if (!reply.hasHeader("Content-Security-Policy")) {
+      reply.header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+    }
+    return payload;
+  });
 
   app.get("/healthz", async () => ({ status: "ok" }));
 
@@ -273,6 +289,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
   if (deps.db && deps.voterTokenSecret) {
     const db = deps.db;
     const voterTokenSecret = deps.voterTokenSecret;
+    const wsLimits = { ...DEFAULT_WS_LIMITS, ...deps.wsLimits };
     // `app.register(websocketPlugin)` асинхронно откладывается в очередь
     // avvio — само тело плагина (в т.ч. его `onRoute`-хук, которым он
     // подменяет обработчик маршрута на настоящий WS-апгрейд) выполняется
@@ -290,8 +307,16 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     // (`injectWS`, `websocketServer`) осели бы на нём, а не на `app`.
     app.register(
       fp(async (instance) => {
-        await instance.register(websocketPlugin);
-        registerBoardWebSocket(instance, { db, voterTokenSecret });
+        await instance.register(websocketPlugin, {
+          options: { maxPayload: wsLimits.maxPayloadBytes },
+        });
+        registerBoardWebSocket(instance, {
+          db,
+          voterTokenSecret,
+          allowedOrigins: deps.allowedOrigins,
+          limits: wsLimits,
+          now,
+        });
       }),
     );
   }
