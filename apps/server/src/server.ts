@@ -1,6 +1,7 @@
 import { buildApp } from "./app.js";
 import { purgeDeletedBoards } from "./boards/service.js";
 import { db } from "./db/client.js";
+import { parseAllowedOrigins } from "./ws/limits.js";
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "0.0.0.0";
@@ -11,7 +12,8 @@ if (!voterTokenSecret) {
   throw new Error("VOTER_TOKEN_SECRET is not set — copy apps/server/.env.example to .env");
 }
 
-const app = buildApp({ db, voterTokenSecret });
+const allowedOrigins = parseAllowedOrigins(process.env.ALLOWED_ORIGINS);
+const app = buildApp({ db, voterTokenSecret, allowedOrigins });
 
 const runPurge = () => {
   purgeDeletedBoards(db, () => Date.now()).catch((error: unknown) => {

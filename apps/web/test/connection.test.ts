@@ -228,6 +228,69 @@ describe("connectSync: REQ-023 — офлайн-очередь и перепод
     sockets[0]?.drop();
     expect(changes()).toBeGreaterThan(before);
   });
+
+  it("REQ-023: длинная офлайн-очередь после welcome отправляется порциями (opRateLimit)", () => {
+    const { sockets, client, fireTimer, timers } = setup();
+    // Подменим на явный малый батч для детерминированного теста.
+    const customSockets: FakeSocket[] = [];
+    const customTimers = new Map<number, { fn: () => void; ms: number }>();
+    let nextId = 1;
+    const customClient = createSyncClient(
+      { boardId: BOARD, guestId: "guest-rl", displayName: "Боб" },
+      { newActorId: () => ACTOR, newCommandId: () => "cmd", outbox: { save() {} } },
+    );
+    createIntent(customClient, "1", "a");
+    createIntent(customClient, "2", "b");
+    createIntent(customClient, "3", "c");
+    createIntent(customClient, "4", "d");
+    createIntent(customClient, "5", "e");
+
+    const conn = connectSync({
+      client: customClient,
+      url: "ws://test/api/boards/x/ws",
+      opRateLimit: { maxPerWindow: 2, windowMs: 1000 },
+      createSocket: (url) => {
+        const s = new FakeSocket(url);
+        customSockets.push(s);
+        return s;
+      },
+      setTimer: (fn, ms) => {
+        const id = nextId++;
+        customTimers.set(id, { fn, ms });
+        return id;
+      },
+      clearTimer: (id) => {
+        customTimers.delete(id as number);
+      },
+    });
+    const flushNext = () => {
+      const [id, entry] = [...customTimers.entries()][0] ?? [];
+      if (id === undefined || !entry) throw new Error("нет таймера");
+      customTimers.delete(id);
+      entry.fn();
+    };
+
+    const s = customSockets[0] as FakeSocket;
+    s.open();
+    s.message(welcome());
+    expect(opTexts(s)).toEqual(["1", "2"]);
+    expect(customTimers.size).toBe(1);
+
+    flushNext();
+    expect(opTexts(s)).toEqual(["1", "2", "3", "4"]);
+    expect(customTimers.size).toBe(1);
+
+    flushNext();
+    expect(opTexts(s)).toEqual(["1", "2", "3", "4", "5"]);
+
+    conn.close();
+    expect(customTimers.size).toBe(0);
+    // Не оставляем лишнего состояния на первом setup().
+    void sockets;
+    void client;
+    void fireTimer;
+    void timers;
+  });
 });
 
 describe("connectSync: backoff", () => {

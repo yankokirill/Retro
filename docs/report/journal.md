@@ -1437,3 +1437,51 @@
 - **Расхождения / находки:** `REQ-021` кр. 1 формулирует «перестаёт открываться по ссылке для всех, кроме владельца», тогда как в текущем коде (`getBoardForGuest`, `exportBoard`, тест в `export.int.test.ts`) удалённая доска даёт `404` и владельцу; в T-021 это поведение не менялось (владелец восстанавливает доску через `POST /api/boards/:boardId/restore`). Также в спецификации явно не зафиксирована строгость границы 7 дней (`>=` / `<=`) и код ответа для не-владельца на уже удалённой доске, формат тела `202`/`200` и закрытие активных WS при soft delete.
 - **Проверено:** `npm run check` целиком зелёный (`check:format` 251 файл, `check:lint` 0 ошибок / 14 старых предупреждений / 2 info, `check:types`, `check:trace` 27 REQ / **27 с тестами**, `test:unit`, `test:int` 8 файлов / 140 тестов, `test:sim` 42 файла / 174 + 2 теста).
 - **Цена:** не измерялась
+
+## 2026-12-25 — Веха В5 «Границы и цена»
+
+- **PR / коммиты:** ветка `feat/V5-security-boundaries` (от `6139402`)
+- **Модели:** `google/gemini-helium`
+- **Скиллы:** —
+- **Агенты:** —
+- **MCP:** —
+- **Что сделал агент:**
+  - `docs/security/threat-model.md`: STRIDE по компонентам схемы, статус ключевых векторов из `AGENTS.md` § 5, таблица лимитов и остаточные риски.
+  - `docs/security/permissions.md`: актуализирована машинно-проверяемая матрица прав (20 действий: CRDT, vote, command, инвариант скрытого автора, REST) между маркерами `PERMS_MATRIX_START/END`.
+  - `tools/check-perms/index.mjs` (`npm run check:perms` в `npm run check`): парсит матрицу и динамически проверяет `checkPermission`, `checkVotePermission`, `createBoardServer` (`setPhase`, `resetVotes`, `grantFacilitator`, `startTimer`, `stopTimer`), `projectVisible` (скрытый автор до `reveal` даже для `owner`) и структурные гейты REST-сервиса (`export`, `listMembers`, `deleteBoard`, `restoreBoard`). Проверено отрицательным тестом: при подмене `resetVotes` для `participant` в матрице `check:perms` падает с `EXIT=1` (возвращено назад).
+  - `tools/check-security/index.mjs` (`npm run check:security` в `npm run check`): встроенный поиск секретов и статические правила (XSS sinks, `eval`, `new Function`, `sql.raw`, чистота ядер без `Date.now`/`Math.random`/`child_process`), опциональный запуск `gitleaks`/`semgrep` при наличии в `PATH`, и `npm audit --omit=dev --audit-level=high`.
+  - `apps/server/src/ws/limits.ts`, `apps/server/src/ws/gateway.ts`, `apps/server/src/app.ts`, `apps/server/src/server.ts`, `apps/server/.env.example`: проверка `Origin` (CSWSH) в `preValidation` и WS-обработчике (`ALLOWED_ORIGINS` + same-origin), лимиты размера WS-сообщения (16 KiB → `too_large` + закрытие, `ws` `maxPayload: 256 KiB`), лимит подключений на доску (50, учёт открытых сокетов через `Set<WebSocket>` с очисткой `CLOSING/CLOSED`), скользящий rate limiter 20 ops/s на подключение (`rate_limited`), базовые HTTP-заголовки безопасности (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `CSP`).
+  - Обновлены зависимости для закрытия продакшн high-уязвимостей в `npm audit --omit=dev --audit-level=high`: `zod` `4.6.3 → 4.6.7`, `@fastify/websocket` `11.3.0 → 11.3.8`, транзитивный `ws` через `npm audit fix`.
+  - Тесты: `packages/server-core/test/security-boundaries.test.ts` (6 тестов), `apps/server/test/ws-limits.test.ts` (4 теста), `apps/server/test/security.int.test.ts` (6 интеграционных тестов с Testcontainers).
+  - Обновлён `AGENTS.md` § 8 (пункты этапа 4 / В5 изначально отмечены `[x]`, после ревью возвращены в `[ ]` со ссылкой на критерии приёмки и `T-031`).
+- **Находки по ходу:**
+  1. `npm audit fix` обновил `ws` до версии со строгой строковой проверкой `Sec-WebSocket-Version` (`"13"` вместо числа `13`), что сломало `injectWS` в `@fastify/websocket@11.3.0` (`400 Bad Request` на 38 WS-тестах). Обновление до `@fastify/websocket@11.3.8` исправило несовместимость.
+  2. В `tools/check-security/index.mjs` наивный regex зацепил упоминания `Date.now()` и `Math.random()` в шапке-комментарии `packages/crdt/src/index.ts`; добавлен проход `stripComments` с учётом строковых литералов.
+  3. Счётчик подключений на доску через `socket.on("close")` не освобождался до 30-секундного `closeTimeout` в `injectWS`/`Duplexify` (и мог удерживаться медленным TCP FIN). Переведён на `Set<WebSocket>` с отсеиванием `CLOSING`/`CLOSED` при проверке лимита.
+- **Проверено:** `npm run check` целиком зелёный (`check:format` 257 файлов, `check:lint` 0 ошибок / 14 старых предупреждений / 2 info, `check:types`, `check:trace` 27 REQ / 29 задач / 115 тестовых файлов / 27 REQ с тестами, `check:perms` 20 действий / 276 комбинаций и инвариантов, `check:security` secrets=321 / sast=89 / audit=ok / gitleaks и semgrep пропущены (не установлены), `test:unit` 638 passed, `test:int` 9 файлов / 146 passed, `test:sim` 174 + 2 passed).
+- **Ревью и уточнение статуса В5 (2026-12-25):** веха В5 **не закрыта**. Заведены критерии приёмки и статус в `AGENTS.md` § 8 и `docs/tasks.md` (`T-031`, `in-progress`), исправлена формулировка V1 в `AGENTS.md` § 5 и пути тестов в `docs/security/threat-model.md`.
+- **Открыто (блокеры В5):**
+  1. High: `rate_limited` в виде `reject` приводит к удалению ожидающих операций и каскаду в `client-core` (`processReject`) при переподключении с очередью > 20 операций (и нарушает инвариант `S7`).
+  2. Medium: расхождение матрицы `permissions.md` и `handleTimer` по `startTimer` (скрыто проверкой только фазы `discuss` в `check:perms`); слепые зоны `check:perms` (`dist`, `revealHiddenAuthor`, REST-роуты, неизвестный `kind`) и `check:security` (`docs/report/`, `gitleaks`/`semgrep` не запускаются в CI, `stripComments` и regex-литералы, `packages/sim/src/`); rate limiter на сокет вместо `guestId`/`actorId` и `JSON.parse`/`zod` при флуде в `gateway.ts`.
+  3. Low: проверка `socket.readyState === socket.OPEN` перед `socket.send` в `gateway.ts`, `setTimeout(resolve, 50)` в `security.int.test.ts`.
+  4. Процессные критерии В5: ветка `feat/V5-security-boundaries` (`b1b512d`) не влита в `main` (`check:perms` и `check:security` отсутствуют на `origin/main`); отсутствует обязательный красный CI-прогон демонстрационного PR (`demo/dangerous-action`).
+  5. Dev-уязвимости `npm audit` (13 moderate, 1 critical в `vite`) вне `--omit=dev`.
+- **Цена:** не измерялась
+
+## 2026-12-25 — T-031: закрытие замечаний ревью В5
+
+- **PR / коммиты:** ветка `feat/V5-security-boundaries` (поверх `3761c52`, рабочие изменения готовы к коммиту/PR)
+- **Модели:** `google/gemini-helium`
+- **Скиллы:** —
+- **Агенты:** —
+- **MCP:** —
+- **Что сделал агент:**
+  - `packages/client-core/src/client.ts` + `test/reject-and-ack.test.ts`: `reject` с `reason === "rate_limited"` больше не удаляет операцию из `pending`, не запускает каскад ADR-0010 и не откатывает часы.
+  - `apps/web/src/sync/connection.ts` + `test/connection.test.ts`: порционная отправка пачек `op` (`opRateLimit`, по умолчанию 10 ops / 1 s), очистка таймера/очереди на `onclose`/`close`.
+  - `apps/server/src/ws/gateway.ts` + `test/security.int.test.ts`: общий rate limiter на `(boardId, guestId)` с ленивой очисткой устаревших записей; убран `sendRateLimitedReply` (`JSON.parse`/`zod` на флуде); при превышении частоты отправляется `error { reason: "rate_limited" }` и сокет закрывается; все отправки в обработчике `message` идут через `safeSend` (`readyState === OPEN`). В интеграционном тесте убран `setTimeout(resolve, 50)` и добавлена проверка общего лимита на 2 сокета с одним `guestId`.
+  - `docs/security/permissions.md` и `tools/check-perms/index.mjs`: `startTimer` для `owner`/`facilitator` исправлен на `phase:discuss`; команды проверяются по всем 5 фазам; добавлена проверка свежести `dist` по `tsconfig.tsbuildinfo`, сквозная проверка `revealHiddenAuthor` через `createBoardServer` для всех ролей, структурная проверка маршрутов `apps/server/src/app.ts` (`confirm`, `404`/`403`/`409`) и ошибка на неизвестный `kind`.
+  - `tools/check-security/index.mjs` и `.github/workflows/ci.yml`: снято исключение `docs/report/` из поиска секретов; в проверку чистоты ядер добавлен `packages/sim/src/` (кроме `cli.ts`); `stripComments` теперь обрабатывает regex-литералы; добавлен `REQUIRE_EXTERNAL_SECURITY=1` и установка `gitleaks` (v8.24.2) + `semgrep` (`pipx`) в CI с `SEMGREP_SEND_METRICS=off`.
+- **Находки по ходу:** первая версия проверки свежести `dist` сравнивала `src/` с `dist/index.js`, что дало ложное срабатывание сразу после `tsc -b` (TypeScript incremental build хранит актуальность в `tsconfig.tsbuildinfo` и не переписывает `dist/index.js`, когда меняется другой модуль пакета). Переключено на `tsconfig.tsbuildinfo`.
+- **Проверено:** `npm run check` целиком зелёный (`check:format` 257, `check:lint` 0 ошибок / 14 старых предупреждений / 2 info, `check:types`, `check:trace` 27/27, `check:perms` 20 действий / 356 проверок, `check:security` secrets=322 / sast=89 / audit=ok / gitleaks и semgrep локально пропущены, `test:unit` 640 passed, `test:int` 9 файлов / 146 passed, `test:sim` 42 файла / 174 + 2 passed).
+- **Осталось для закрытия В5:** закоммитить и открыть PR `feat/V5-security-boundaries` → зелёный CI (включая `gitleaks`/`semgrep`) → мерж в `main` → демо-ветка `demo/dangerous-action` с намеренным нарушением `permissions.md` и красный CI-прогон.
+- **Цена:** не измерялась
