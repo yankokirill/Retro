@@ -1485,3 +1485,17 @@
 - **Проверено:** `npm run check` целиком зелёный (`check:format` 257, `check:lint` 0 ошибок / 14 старых предупреждений / 2 info, `check:types`, `check:trace` 27/27, `check:perms` 20 действий / 356 проверок, `check:security` secrets=322 / sast=89 / audit=ok / gitleaks и semgrep локально пропущены, `test:unit` 640 passed, `test:int` 9 файлов / 146 passed, `test:sim` 42 файла / 174 + 2 passed).
 - **Осталось для закрытия В5:** закоммитить и открыть PR `feat/V5-security-boundaries` → зелёный CI (включая `gitleaks`/`semgrep`) → мерж в `main` → демо-ветка `demo/dangerous-action` с намеренным нарушением `permissions.md` и красный CI-прогон.
 - **Цена:** не измерялась
+
+## 2026-12-26 — Веха В5 закрыта (PR #46 и красный демо-CI PR #47)
+
+- **PR / коммиты:** PR #46 (`f398d74`, ветка `feat/V5-security-boundaries`), draft PR #47 (`d35c227`, ветка `demo/dangerous-action`, **не мёржить**); документация закрытия — ветка `feat/v5-finished-docs`
+- **Модели:** `google/gemini-helium`
+- **Скиллы:** —
+- **Агенты:** —
+- **MCP:** —
+- **Что сделано:**
+  - PR #46 прошёл CI (run `51845669600`, `2m32s`: `check:perms` 20/356, `gitleaks=ok`, `semgrep=ok`, `audit=ok`) и влит в `main`; повторный CI на `main` (run `51852665632`, `2m13s`) — `success`.
+  - На ветке `demo/dangerous-action` (`d35c227`) в `packages/server-core/src/rules/board.ts` (`checkResetVotes`) намеренно разрешена команда `resetVotes` для роли `participant`. Открыт draft PR #47 — CI run `51858003695` завершился `failure` за `52s` именно на `check:perms` (`COMMAND resetVotes (role=participant, phase=...)`: ожидалось `DENY`, получено `ALLOW` во всех 5 фазах).
+  - Статус вехи В5 обновлён в `AGENTS.md` § 8, `docs/tasks.md` (`T-031 → done`), `docs/security/threat-model.md`.
+- **Неблокирующие находки ревью PR #46 (в бэклог харденинга):** сброс `opsSentInWindow` при простое в `apps/web/src/sync/connection.ts`; привязка `actorLimiters` после проверки членства и устранение двойного парсинга `hello` в `apps/server/src/ws/gateway.ts`; SHA-256 для `gitleaks`, пин версии `semgrep` и `fetch-depth: 0` в `.github/workflows/ci.yml`.
+- **Цена:** не измерялась
