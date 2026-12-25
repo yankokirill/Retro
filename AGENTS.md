@@ -227,7 +227,7 @@ docs/
 
 ### Модель угроз (ключевые векторы — проверить на своём проекте)
 
-- **Подмена actorId** в операции → сервер берёт актора только из сессии.
+- **Подмена actorId** в операции → сервер проверяет совпадение `dot.actor` с `actorId` соединения из `hello` (V1, отклонённое сообщение получает `reject { reason: "stale_dot" }`).
 - **Инфляция Lamport-часов** (клиент шлёт `clock = 2^53`, после чего его запись навсегда побеждает) → сервер отклоняет `lamport > serverClock + K`.
 - **Раздувание состояния**: огромный текст, миллионы `supersedes`, флуд операций → лимиты размера сообщения и дельты, rate limit на актора и на доску, лимит стикеров на доску.
 - **XSS через текст стикера** и через SSR-страницу итогов → только текстовый рендер, CSP, тест с подложенным payload.
@@ -361,10 +361,14 @@ OpenCode V2 **не исполняет** `.claude/settings.json` и `hooks:` из
 - [ ] фазы ретро, таймер, экспорт, SSR-итоги + `check:nojs`
 - [ ] агент `spec-reviewer` → `docs/review/…md` **с найденными расхождениями**; расхождения заведены как задачи и исправлены (или спецификация уточнена через ADR)
 
-### Этап 4 — В5 «Границы и цена» (неделя 9, 27.10)
-- [x] `docs/security/threat-model.md` (STRIDE по компонентам схемы), `docs/security/permissions.md` (машинно-проверяемая матрица)
-- [x] роли, авторизация (гостевая сессия по ссылке + владелец), защита WS `Origin` (CSWSH), лимиты размера (16 KiB / `maxPayload` 256 KiB), подключений (50/доску) и частоты (20 ops/s), проверка Lamport, базовые HTTP-заголовки безопасности, `check:security`
-- [x] `tools/check-perms` (`npm run check:perms` в `npm run check`): динамически сверяет матрицу с `checkPermission`, `checkVotePermission`, `createBoardServer` (`setPhase`, `resetVotes`, `grantFacilitator`, `startTimer`, `stopTimer`) и инвариантом скрытых авторов; демо-PR с красным CI — по желанию отдельно (ветка `feat/V5-security-boundaries`)
+### Этап 4 — В5 «Границы и цена» (неделя 9, 27.10) — **не закрыта**
+
+Критерии приёмки (`.opencode/skills/milestone-check/SKILL.md` § В5, задача `T-031` в `docs/tasks.md`):
+
+- [ ] `docs/security/threat-model.md` (STRIDE по компонентам схемы) и `docs/security/permissions.md` (машинно-проверяемая матрица) — черновики готовы на ветке `feat/V5-security-boundaries` (`b1b512d`); на `origin/main` пока только старая версия `permissions.md`
+- [ ] лимиты (размер сообщения 16 KiB / `maxPayload` 256 KiB, 50 подключений/доску, 20 ops/s), защита WS `Origin` (CSWSH), проверка Lamport и HTTP-заголовки безопасности заданы в конфиге сервера и влиты в `main` — локально реализованы на `feat/V5-security-boundaries`, открыты замечания ревью (`rate_limited` → `reject` теряет офлайн-очередь в `client-core`, rate limiter на сокет вместо `guestId`/`actorId`, `JSON.parse`/`zod` при флуде, `gitleaks`/`semgrep` не запускаются в CI)
+- [ ] `npm run check:perms` (и `npm run check:security`) существуют и зелёные **на `main`** — локально `check:perms` зелёный (20 действий / 276 проверок), на `origin/main` обоих скриптов ещё нет; нужно устранить расхождение по `startTimer` и слепые зоны (`dist`, `revealHiddenAuthor`, REST-роуты, неизвестный `kind`)
+- [ ] доказательство падения конвейера на опасном действии: **красный CI-прогон демонстрационного PR** (`gh run list --branch demo/dangerous-action`, не мёржить) — ветки и прогона ещё нет
 
 ### Этап 5 — Безопасность и свои инструменты (недели 10–13, ноябрь)
 - [ ] тесты-атаки по всем векторам модели угроз, `check:security`, подложенная уязвимость, на которой CI падает (бонус)
