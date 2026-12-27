@@ -242,7 +242,7 @@
 ### T-020: Экспорт итогов
 
 - **REQ:** REQ-020 (кр. 1)
-- **Статус:** review — реализованы `exportBoard` (`apps/server/src/boards/service.ts`) и `GET /api/boards/:boardId/export` (`apps/server/src/app.ts`), 16 приёмочных тестов от `test-author` (`apps/server/test/export.int.test.ts`); `npm run check` зелёный
+- **Статус:** done — PR #42 (`0ba0a8d`, ветка `feat/T-020-export-board`); реализованы `exportBoard` (`apps/server/src/boards/service.ts`) и `GET /api/boards/:boardId/export` (`apps/server/src/app.ts`), 16 приёмочных тестов от `test-author` (`apps/server/test/export.int.test.ts`); `npm run check` зелёный
 - **Размер:** S
 - **Зависит от:** T-013
 - **Затрагивает:** apps/server
@@ -251,7 +251,7 @@
 ### T-032: SSR без JS (`/`, `/b/:boardId/summary`, `robots.txt`, `llms.txt`) и `check:nojs`
 
 - **REQ:** REQ-020, REQ-006, REQ-002 (кр. 8)
-- **Статус:** review — ветка `feat/T-032-ssr-nojs`; реализованы SSR-страницы без JS (`apps/server/src/ssr/html.ts`), `getBoardSummary` (`apps/server/src/boards/service.ts`), маршруты `/`, `/robots.txt`, `/llms.txt`, `/b/:boardId/summary` (`apps/server/src/app.ts`) и скрипт `tools/check-nojs/index.mjs` (в `npm run check`); тесты от `test-author` (`apps/server/test/ssr.test.ts` 6/6, `apps/server/test/summary.int.test.ts` 13/13)
+- **Статус:** done — PR #49 (`aa9e235`, ветка `feat/T-032-ssr-nojs`); реализованы SSR-страницы без JS (`apps/server/src/ssr/html.ts`), `getBoardSummary` (`apps/server/src/boards/service.ts`), маршруты `/`, `/robots.txt`, `/llms.txt`, `/b/:boardId/summary` (`apps/server/src/app.ts`) и скрипт `tools/check-nojs/index.mjs` (в `npm run check`); тесты от `test-author` (`apps/server/test/ssr.test.ts` 6/6, `apps/server/test/summary.int.test.ts` 13/13)
 - **Размер:** S–M
 - **Зависит от:** T-020
 - **Затрагивает:** `apps/server` (`src/ssr/html.ts`, `src/boards/service.ts`, `src/app.ts`), `tools/check-nojs`, `package.json`, `docs/spec/protocol.md`, `docs/security/permissions.md`, `docs/security/threat-model.md`
@@ -264,7 +264,7 @@
 ### T-021: Удаление и восстановление доски
 
 - **REQ:** REQ-021
-- **Статус:** review — ветка `feat/T-021-delete-restore-board`; реализованы `deleteBoard`/`restoreBoard`/`purgeDeletedBoards` (`apps/server/src/boards/service.ts`), `DELETE /api/boards/:boardId` и `POST /api/boards/:boardId/restore` (`apps/server/src/app.ts`), фоновая очистка в `apps/server/src/server.ts`, 29 приёмочных тестов от `test-author` (`apps/server/test/delete-restore.int.test.ts`); `npm run check` зелёный (27/27 REQ с тестами)
+- **Статус:** done — PR #43 (`f7b902b`, ветка `feat/T-021-delete-restore-board`); реализованы `deleteBoard`/`restoreBoard`/`purgeDeletedBoards` (`apps/server/src/boards/service.ts`), `DELETE /api/boards/:boardId` и `POST /api/boards/:boardId/restore` (`apps/server/src/app.ts`), фоновая очистка в `apps/server/src/server.ts`, 29 приёмочных тестов от `test-author` (`apps/server/test/delete-restore.int.test.ts`); `npm run check` зелёный (27/27 REQ с тестами)
 - **Размер:** S
 - **Зависит от:** T-007
 - **Затрагивает:** apps/server
@@ -275,7 +275,7 @@
 ### T-014: Клиент синхронизации и очередь
 
 - **REQ:** REQ-002 (кр. 1, 3–4), REQ-023 (кр. 1–2, в браузере), REQ-024 (кр. 1, в браузере)
-- **Статус:** review — ветка `feat/T-014-web-sync-adapters`; сделаны адаптеры `apps/web/src/sync` (guest, idb-outbox, session, connection), порт `resume` и `save(entries, clock)` в client-core; UI / точка входа (`main.tsx`) — в T-015
+- **Статус:** done — PR #31 (`9d1eca4`, ветка `feat/T-014-web-sync-adapters`); сделаны адаптеры `apps/web/src/sync` (guest, idb-outbox, session, connection), порт `resume` и `save(entries, clock)` в client-core; UI / точка входа (`main.tsx`) — в T-015
 - **Размер:** M
 - **Зависит от:** T-028
 - **Затрагивает:** apps/web (адаптеры WebSocket и IndexedDB над `@retro/client-core`), packages/client-core (`ClientCorePorts.resume`, ADR-0011)
@@ -286,7 +286,7 @@
 ### T-015: Доска и стикеры в интерфейсе
 
 - **REQ:** REQ-005 (кр. 1), REQ-007 (отображение конфликта), REQ-008, REQ-009, REQ-010 (кр. 1)
-- **Статус:** review — ветка `feat/T-015-board-ui`; колонки, создание/правка/цвет/перемещение (dnd-kit)/удаление/корзина, показ конфликта текста, экраны создания доски и входа по ссылке (изначально не были отнесены ни к одной задаче)
+- **Статус:** done — PR #32 (`032c27d`, ветка `feat/T-015-board-ui`); колонки, создание/правка/цвет/перемещение (dnd-kit)/удаление/корзина, показ конфликта текста, экраны создания доски и входа по ссылке (изначально не были отнесены ни к одной задаче)
 - **Размер:** M
 - **Зависит от:** T-003, T-014
 - **Затрагивает:** apps/web
@@ -295,7 +295,7 @@
 ### T-016: Группы в интерфейсе
 
 - **REQ:** REQ-011 (кр. 1), REQ-012, REQ-013
-- **Статус:** review — ветка `feat/T-016-groups`
+- **Статус:** done — PR #36 (`112b4aa`, ветка `feat/T-016-groups`)
 - **Размер:** S
 - **Зависит от:** T-015
 - **Затрагивает:** apps/web, packages/server-core (`classifyAction`/`checkPermission` для `createGroup`/`renameGroup` — сейчас `null`, см. `docs/security/permissions.md` § «Сознательно не в T-011», находка независимой проверки 2026-09-22)
@@ -304,7 +304,7 @@
 ### T-017: Голосование в интерфейсе
 
 - **REQ:** REQ-015 (кр. 1, 3–5)
-- **Статус:** review — ветка `feat/T-017-voting-ui`
+- **Статус:** done — PR #35 (`9d896bb`, ветка `feat/T-017-voting-ui`)
 - **Размер:** S
 - **Зависит от:** T-012, T-015
 - **Затрагивает:** apps/web
@@ -312,7 +312,7 @@
 ### T-030: Серверные команды `grantFacilitator` и таймер обсуждения
 
 - **REQ:** REQ-003 (кр. 2–3), REQ-019 (кр. 2), REQ-027 (таймер переживает перезапуск)
-- **Статус:** review — PR #33
+- **Статус:** done — PR #33 (`b018abc`, ветка `feat/T-018-phases-roles-timer`)
 - **Размер:** M
 - **Зависит от:** T-024, T-025
 - **Затрагивает:** packages/server-core (команды, порт `BoardStore`: `setTimer`, `setMemberRole`; необязательный порт часов `now`), packages/protocol (`meta.role?`), packages/client-core (`meta.role` обновляет роль), apps/server (`PgBoardStore`, миграция `boards.timer_ends_at`, `now` в шлюзе)
@@ -322,7 +322,7 @@
 ### T-018: Фазы, роли и таймер в интерфейсе
 
 - **REQ:** REQ-003 (кр. 2), REQ-004 (кр. 3), REQ-019 (кр. 2)
-- **Статус:** review — ветка `feat/T-018-phases-ui`
+- **Статус:** done — PR #34 (`55c80bc`, ветка `feat/T-018-phases-ui`)
 - **Размер:** M
 - **Зависит от:** T-013, T-015, T-030
 - **Затрагивает:** apps/web; `GET /api/boards/:id/members` (apps/server, `protocol.md` § 7); `commandFailures` в `client-core` (`commandResult` с `ok: false` раньше нигде не наблюдался — отказ смены фазы был бы молчаливым)
@@ -332,7 +332,7 @@
 ### T-019: Action items
 
 - **REQ:** REQ-017, REQ-018 (кр. 1, 3), REQ-019 (кр. 1)
-- **Статус:** review — ветка `feat/T-019-action-items`
+- **Статус:** done — PR #37 (`b702cdc`, ветка `feat/T-019-action-items`)
 - **Размер:** M
 - **Зависит от:** T-002, T-015
 - **Затрагивает:** apps/web, packages/server-core (`classifyAction`/`checkPermission` для `assignee`/`done`/удаления action item — сейчас `null`, см. `docs/security/permissions.md` § «Сознательно не в T-011», находка независимой проверки 2026-09-22)
@@ -343,7 +343,7 @@
 ### T-022: e2e конкурентности в браузерах
 
 - **REQ:** REQ-007, REQ-008, REQ-023
-- **Статус:** review — ветка `feat/T-022-e2e-concurrency`; запуск: `npm run test:e2e` (Postgres в Docker, Chromium через `npx playwright install chromium`); в `npm run check` не входит
+- **Статус:** done — PR #38 (`792c210`, ветка `feat/T-022-e2e-concurrency`); запуск: `npm run test:e2e` (Postgres в Docker, Chromium через `npx playwright install chromium`); в `npm run check` не входит
 - **Размер:** M
 - **Зависит от:** T-015
 - **Затрагивает:** e2e/
@@ -377,6 +377,46 @@
     - `apps/web/src/sync/connection.ts`: сбрасывать `opsSentInWindow` при простое (иначе медленные правки получают 1 с задержки на каждую 11-ю операцию).
     - `apps/server/src/ws/gateway.ts`: привязывать `actorLimiters` только после проверки членства в `hello` (или ограничить размер карты), чтобы не раздувать `actorLimiters` случайными UUID `guestId`, и не дублировать парсинг `hello`.
     - `.github/workflows/ci.yml`: добавить проверку SHA-256 для `gitleaks`, зафиксировать версию `semgrep` и (при желании) `fetch-depth: 0` для проверки всей истории `gitleaks`.
+
+## Закрытие расхождений В4 (`docs/review/2026-12-27-full-project.md`)
+
+### T-033: `REQ-021` после soft delete (доступ владельца и закрытие WS)
+
+- **REQ:** REQ-021
+- **Статус:** todo — заведена по расхождениям #1 (`high`) и #2 (`medium`) из `docs/review/2026-12-27-full-project.md`
+- **Размер:** S
+- **Зависит от:** T-021
+- **Затрагивает:** `docs/spec/requirements.md` (`REQ-021` кр. 1), `docs/spec/protocol.md` § 7, `apps/server/src/app.ts`, `apps/server/src/ws/gateway.ts`, `apps/server/test/delete-restore.int.test.ts` (и/или `apps/server/src/boards/service.ts` — в зависимости от выбранного решения по кр. 1)
+- **Готово, когда:**
+  - принято и зафиксировано решение по `REQ-021` кр. 1: либо спецификация (отдельным коммитом / ADR) выравнивается под текущее поведение `404` для всех после soft delete (доступны только `DELETE` и `POST .../restore`), либо код и тесты открывают чтение удалённой доски владельцу
+  - `DELETE /api/boards/:boardId` явно закрывает активные WS-соединения этой доски (или возвращает понятный отказ/причину вместо `board unexpectedly not found` / `error { reason: "forbidden" }`), покрыто интеграционным тестом
+
+### T-034: Синхронизация документов, комментариев и npm-скриптов (ревью 2026-12-27)
+
+- **REQ:** infra
+- **Статус:** todo — заведена по расхождениям #3 (`medium`) и #4–#8 (`low`) из `docs/review/2026-12-27-full-project.md`
+- **Размер:** S
+- **Зависит от:** T-031, T-032
+- **Затрагивает:** `docs/security/threat-model.md`, `docs/security/permissions.md`, `docs/spec/simulator.md`, `docs/spec/requirements.md`, `docs/spec/consistency-model.md`, `AGENTS.md`, `package.json`, `packages/server-core/src/rules/{permissions,votes}.ts`
+- **Готово, когда:**
+  - #3: `docs/security/threat-model.md` § 2 (`:24`) и § 4 (`:53`) описаны под реальный rate limit по `(boardId, guestId)` и `error { reason: "rate_limited" }` с закрытием сокета
+  - #4: `docs/spec/simulator.md:393` (ВС-1) обновлён с «T-014, пока не начата» на реализованный `ClientCorePorts.resume` (PR #31)
+  - #5: в `package.json` добавлен скрипт `test:prop`, а формулировки `check:full`, `check:mutation` и имена файлов в `AGENTS.md` § 6 / `docs/spec/consistency-model.md` § 11 приведены к фактическим
+  - #6: устаревшие комментарии в `packages/server-core/src/rules/permissions.ts:6-14` и `votes.ts:14` обновлены
+  - #7: выровнена формулировка про сортировку по голосам в `discuss` (`AGENTS.md` § 2 vs `consistency-model.md` § 4 R5 / `BoardView.tsx:250`)
+  - #8: 6 ссылок `CLAUDE.md` в `docs/spec/requirements.md` заменены на `AGENTS.md`; уточнена формулировка `409 not_revealed` в `docs/security/permissions.md:63`
+
+### T-035: Выравнивание UI по ревью 2026-12-27 (`TimerPanel`, ключи конфликтов, кнопки)
+
+- **REQ:** REQ-019 (кр. 2), REQ-007
+- **Статус:** todo — заведена по расхождению #9 (`low`) и подозрениям из `docs/review/2026-12-27-full-project.md`
+- **Размер:** S
+- **Зависит от:** T-015, T-018
+- **Затрагивает:** `apps/web/src/ui/{TimerPanel,CardItem,GroupItem,ActionItemRow,TrashPanel}.tsx`
+- **Готово, когда:**
+  - `TimerPanel.tsx` поддерживает диапазон `30..3600` с из `LIMITS.timerSeconds` (`protocol.md` § 4), а не только целые минуты `1..60`
+  - в списках вариантов конфликта (`CardItem`, `GroupItem`, `ActionItemRow`, `TrashPanel`) ключи React уникальны даже при дублирующихся строках
+  - принято решение по UI-кнопкам для `resetVotes` (`REQ-016`), `export` (`REQ-020`), `deleteBoard`/`restoreBoard` (`REQ-021`) и задокументировано в `requirements.md` или вынесено в отдельную задачу
 
 ## Вопросы к спецификации
 
