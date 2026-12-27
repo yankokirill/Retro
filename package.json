@@ -21,6 +21,7 @@
     "check:security": "node tools/check-security/index.mjs",
     "check:nojs": "node tools/check-nojs/index.mjs",
     "test:unit": "npm run test --workspaces --if-present",
+    "test:prop": "npm run test -w @retro/crdt",
     "test:int": "npm run test:int --workspaces --if-present",
     "test:sim": "npm run test:sim --workspaces --if-present",
     "sim": "npm run sim -w @retro/sim --",
