@@ -1535,3 +1535,19 @@
 - **Проверено:** `npm run check` целиком зелёный (`check:format` 261, `check:lint` 0 ошибок / 14 warnings / 2 infos, `check:types` OK, `check:trace` 27 REQ / 31 задач (31 done) / 117 файлов / 27 REQ с тестами, `check:perms` 20/356, `check:security` secrets=326 / sast=90 / audit=ok, `test:unit` 646, `test:int` 10 файлов / 159, `test:sim` 42 файла / 174 + 2, `check:nojs` ok). Проверка `package.json` против `AGENTS.md` § 6 показала отсутствие `test:prop` (и `check:full`).
 - **Осталось:** закрыть `T-033`, `T-034` (включая `test:prop`), `T-035` — и после этого окончательно закрыть В4; вручную в GitHub UI отметить обязательный status check `check` в branch protection для `main`.
 - **Цена:** не измерялась
+
+## 2026-12-27 — Минимальное закрытие В4 (`test:prop`, ссылки `AGENTS.md`, `README.md`)
+
+- **PR / коммиты:** ветка `chore/v4-close-minimal` (от `main` `6efb466`, после мержа `chore/close-v4-review`)
+- **Модели:** `google/gemini-helium`
+- **Скиллы:** `milestone-check` (В4), `journal`
+- **Агенты / MCP:** —
+- **Что сделал агент:**
+  - `package.json`: добавлен скрипт `"test:prop": "npm run test -w @retro/crdt"` (закрыл единственный красный пункт `milestone-check В4`).
+  - `docs/spec/requirements.md`: заменены все 6 устаревших ссылок `CLAUDE.md` → `AGENTS.md`.
+  - `README.md`: обновлены ссылки `CLAUDE.md` → `AGENTS.md` и `.claude/skills/` → `.opencode/skills/`, дополнена таблица проверок (`check:perms`, `check:security`, `check:nojs`, `test:prop`, `test:e2e`), актуализированы структура репозитория и раздел «Статус».
+  - `AGENTS.md` § 8 этап 3: веха В4 отмечена закрытой (с явной оговоркой, что `T-033`–`T-035` остаются открытым техдолгом по итогам ревью `2026-12-27`).
+  - `docs/tasks.md`: в `T-034` отмечена выполненная часть (статус честно оставлен `todo`, т.к. остальные пункты ещё открыты).
+- **Проверено:** `npm run test:prop`, `npm run check:format`, `npm run check:lint`, `npm run check:trace`, `npm run check:security`.
+- **Осталось:** открыть и влить PR `chore/v4-close-minimal`; вручную отметить обязательный status check `check` в GitHub UI для `main`; собрать `docs/report/final-report.md` и отправить на `akhtyamov@phystech.edu`.
+- **Цена:** не измерялась

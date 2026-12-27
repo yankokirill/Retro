@@ -394,7 +394,7 @@
 ### T-034: Синхронизация документов, комментариев и npm-скриптов (ревью 2026-12-27)
 
 - **REQ:** infra
-- **Статус:** todo — заведена по расхождениям #3 (`medium`) и #4–#8 (`low`) из `docs/review/2026-12-27-full-project.md`
+- **Статус:** todo (частично: в ветке `chore/v4-close-minimal` добавлен `test:prop` в `package.json` и заменены ссылки `CLAUDE.md` → `AGENTS.md` в `docs/spec/requirements.md` и `README.md`) — заведена по расхождениям #3 (`medium`) и #4–#8 (`low`) из `docs/review/2026-12-27-full-project.md`
 - **Размер:** S
 - **Зависит от:** T-031, T-032
 - **Затрагивает:** `docs/security/threat-model.md`, `docs/security/permissions.md`, `docs/spec/simulator.md`, `docs/spec/requirements.md`, `docs/spec/consistency-model.md`, `AGENTS.md`, `package.json`, `packages/server-core/src/rules/{permissions,votes}.ts`
