@@ -1499,3 +1499,23 @@
   - Статус вехи В5 обновлён в `AGENTS.md` § 8, `docs/tasks.md` (`T-031 → done`), `docs/security/threat-model.md`.
 - **Неблокирующие находки ревью PR #46 (в бэклог харденинга):** сброс `opsSentInWindow` при простое в `apps/web/src/sync/connection.ts`; привязка `actorLimiters` после проверки членства и устранение двойного парсинга `hello` в `apps/server/src/ws/gateway.ts`; SHA-256 для `gitleaks`, пин версии `semgrep` и `fetch-depth: 0` в `.github/workflows/ci.yml`.
 - **Цена:** не измерялась
+
+## 2026-12-27 — T-032: SSR без JS (`/`, `/b/:boardId/summary`, `robots.txt`, `llms.txt`) и `check:nojs`
+
+- **PR / коммиты:** ветка `feat/T-032-ssr-nojs` (поверх `0418d1d`)
+- **Модели:** `google/gemini-helium` — планирование, реализация, отладка; `test-author` (`google/gemini-helium#high`) — приёмочные тесты
+- **Скиллы:** `implement-req`, `journal`
+- **Агенты:** `test-author` (первый запуск отменён до создания файлов; второй запуск успешно создал `apps/server/test/ssr.test.ts` и `apps/server/test/summary.int.test.ts`)
+- **MCP:** —
+- **Что сделал агент:**
+  - Спецификация и документы: добавлен § 8 «SSR без JS» в `docs/spec/protocol.md`, задача `T-032` в `docs/tasks.md`, обновлены `docs/security/permissions.md` и `docs/security/threat-model.md`.
+  - Тесты (от `test-author`, до реализации): `apps/server/test/ssr.test.ts` (6 тестов: 5 красных до реализации) и `apps/server/test/summary.int.test.ts` (13 тестов: 13 красных до реализации; покрыты `REQ-020`, `REQ-006`, `REQ-002` кр. 8 и XSS-экранирование).
+  - Реализация: чистый модуль `apps/server/src/ssr/html.ts` (`escapeHtml`, `renderLandingPage`, `renderSummaryPage`, `renderErrorPage`, `ROBOTS_TXT`, `LLMS_TXT`, `prefersJsonAccept`), `getBoardSummary` в `apps/server/src/boards/service.ts` (переиспользует `exportBoard`), маршруты `/`, `/robots.txt`, `/llms.txt`, `/b/:boardId/summary` в `apps/server/src/app.ts`; обновлён тест `GET /` в `apps/server/src/app.test.ts` под content negotiation (`Accept: application/json`).
+  - `tools/check-nojs/index.mjs` + `package.json` (`check:nojs` включён в `npm run check`): self-hosted проверка на Testcontainers Postgres с реальным `curl` (и опциональный режим `CHECK_NOJS_BASE_URL` для проверки деплоя).
+- **Руками:** уточнить у автора (если были ручные правки вне сессии).
+- **Находки по ходу:**
+  1. `Column` импортируется из `@retro/crdt`, а не из `@retro/protocol` (`tsc -b` поймал сразу).
+  2. Первая версия `renderSummaryPage` выводила заголовки колонок с заглавной буквы (`Start`/`Stop`/`Continue`) и вкладывала `<ul>` в `<p>` при конфликте текста; 5 тестов `summary.int.test.ts` ожидали ключи колонок `start`/`stop`/`continue` — переведено на `start/stop/continue — …` с `data-column` и плоские `<p>`-блоки для вариантов конфликта (валидный HTML5).
+  3. В `tools/check-nojs/index.mjs`: `execFileSync("curl", ...)` блокировал event loop Node.js при обращении к Fastify в том же процессе — заменено на асинхронный `execFile`; также поправлены сигнатуры `appendOp`/`recordAuthor` (`sticker.clock.lamport`, позиционные аргументы `recordAuthor`).
+- **Проверено:** `npm run check` целиком зелёный (см. итог в PR).
+- **Цена:** не измерялась

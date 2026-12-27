@@ -135,3 +135,14 @@
 | `GET /api/boards/:boardId/export` | → `200 { columns, actionItems }`; `409 not_revealed` до `reveal` | любая роль | REQ-020 |
 | `DELETE /api/boards/:boardId` | `{ confirm: boardId }` → `202`; `403` не владельцу | owner | REQ-021 |
 | `POST /api/boards/:boardId/restore` | → `200`; `410`, если прошло 7 дней | owner | REQ-021 |
+
+## 8. SSR без JS (`T-032`)
+
+Публичные и итоговые маршруты, работающие без выполнения JavaScript (проверяются `npm run check:nojs`). Все HTML-ответы рендерятся чистыми функциями с обязательным экранированием пользовательских строк (`&`, `<`, `>`, `"`, `'`), не содержат `<script>` и inline-`style`, и отдаются со строгой политикой `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`.
+
+| Метод и путь | Ответ | Кто | REQ |
+| --- | --- | --- | --- |
+| `GET /` | по умолчанию `200 text/html; charset=utf-8` (описание сервиса, фазы ретро, ссылки на `/healthz`, `/robots.txt`, `/llms.txt`, пояснение про `/b/:boardId/summary`); при явном `Accept: application/json` без предпочтения HTML — `200 application/json { service, status, healthz }` (обратная совместимость В1) | любой | infra |
+| `GET /robots.txt` | `200 text/plain; charset=utf-8` (`User-agent: *`, запрет `/api/` и `/b/`, разрешение `/`) | любой | infra |
+| `GET /llms.txt` | `200 text/plain; charset=utf-8` (краткое описание Retro, delta-CRDT и публичных маршрутов) | любой | infra |
+| `GET /b/:boardId/summary` | `200 text/html; charset=utf-8` (заголовок доски, колонки `start`/`stop`/`continue`, группы, стикеры с вариантами текста при конфликте, автором и голосами, список action items с именами ответственных); авторизация через заголовок `X-Guest-Id`, те же гейты, что у `GET /api/boards/:boardId/export`: `400` при отсутствующем/невалидном `X-Guest-Id` или `boardId`, `404` для несуществующей/удалённой доски или не участника, `409` до `reveal` (включая `owner`) | любая роль после `reveal` | REQ-020, REQ-006, REQ-002 |

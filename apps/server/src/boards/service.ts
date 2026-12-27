@@ -18,6 +18,7 @@ import { and, asc, eq, inArray, isNull, lte, or } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type * as schema from "../db/schema.js";
 import { authors, boards, members, ops, snapshots } from "../db/schema.js";
+import type { BoardSummary } from "../ssr/html.js";
 import { authorsDisplayNames } from "../ops/authors.js";
 import { replayFromSnapshot } from "../ops/log.js";
 
@@ -365,6 +366,48 @@ export async function exportBoard(
   }));
 
   return { kind: "ok", data: { columns, actionItems } };
+}
+
+export type BoardSummaryResult =
+  | { readonly kind: "ok"; readonly data: BoardSummary }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "not_revealed" };
+
+/**
+ * T-032 — данные для SSR-сводки `GET /b/:boardId/summary`. Переиспользует
+ * `exportBoard`, чтобы сохранить единые гейты доступа (404 не участнику или
+ * удалённой доске, 409 до `reveal`, доступ для всех ролей после `reveal`).
+ */
+export async function getBoardSummary(
+  db: Db,
+  params: GetBoardForGuestParams,
+): Promise<BoardSummaryResult> {
+  const exported = await exportBoard(db, params);
+  if (exported.kind !== "ok") return exported;
+
+  const [[board], memberRows] = await Promise.all([
+    db.select({ title: boards.title }).from(boards).where(eq(boards.id, params.boardId)),
+    db
+      .select({ userId: members.userId, displayName: members.displayName })
+      .from(members)
+      .where(eq(members.boardId, params.boardId)),
+  ]);
+  if (!board) return { kind: "not_found" };
+
+  const memberNames: Record<string, string> = {};
+  for (const row of memberRows) {
+    memberNames[row.userId] = row.displayName;
+  }
+
+  return {
+    kind: "ok",
+    data: {
+      title: board.title,
+      columns: exported.data.columns,
+      actionItems: exported.data.actionItems,
+      memberNames,
+    },
+  };
 }
 
 /** Срок хранения мягко удалённой доски до окончательного удаления (REQ-021 кр. 2–3). */
