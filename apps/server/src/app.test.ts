@@ -13,10 +13,14 @@ describe("GET /healthz", () => {
 });
 
 describe("GET /", () => {
-  it("отвечает 200, а не 404 — корень не должен выглядеть как упавший сервис", async () => {
+  it("отвечает 200 JSON при явном Accept: application/json (совместимость В1)", async () => {
     const app = buildApp();
 
-    const response = await app.inject({ method: "GET", url: "/" });
+    const response = await app.inject({
+      method: "GET",
+      url: "/",
+      headers: { accept: "application/json" },
+    });
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ status: "ok" });

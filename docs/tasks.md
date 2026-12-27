@@ -248,6 +248,19 @@
 - **Затрагивает:** apps/server
 - **Готово, когда:** `GET /api/boards/:id/export` по `protocol.md` § 7
 
+### T-032: SSR без JS (`/`, `/b/:boardId/summary`, `robots.txt`, `llms.txt`) и `check:nojs`
+
+- **REQ:** REQ-020, REQ-006, REQ-002 (кр. 8)
+- **Статус:** review — ветка `feat/T-032-ssr-nojs`; реализованы SSR-страницы без JS (`apps/server/src/ssr/html.ts`), `getBoardSummary` (`apps/server/src/boards/service.ts`), маршруты `/`, `/robots.txt`, `/llms.txt`, `/b/:boardId/summary` (`apps/server/src/app.ts`) и скрипт `tools/check-nojs/index.mjs` (в `npm run check`); тесты от `test-author` (`apps/server/test/ssr.test.ts` 6/6, `apps/server/test/summary.int.test.ts` 13/13)
+- **Размер:** S–M
+- **Зависит от:** T-020
+- **Затрагивает:** `apps/server` (`src/ssr/html.ts`, `src/boards/service.ts`, `src/app.ts`), `tools/check-nojs`, `package.json`, `docs/spec/protocol.md`, `docs/security/permissions.md`, `docs/security/threat-model.md`
+- **Готово, когда:**
+  - `GET /` (HTML без JS по умолчанию; JSON при явном `Accept: application/json`), `GET /robots.txt`, `GET /llms.txt`, `GET /b/:boardId/summary` (гейты `exportBoard`: 400/404/409/200, экранирование XSS, строгая CSP `default-src 'none'; frame-ancestors 'none'`)
+  - тесты от `test-author` (`apps/server/test/summary.int.test.ts`, обновление `apps/server/src/app.test.ts`) покрывают `REQ-020`, `REQ-006`, `REQ-002` кр. 8 и XSS-payload
+  - `npm run check:nojs` (реальный `curl` + парсинг HTML, включён в `npm run check`) зелёный
+  - `npm run check` зелёный
+
 ### T-021: Удаление и восстановление доски
 
 - **REQ:** REQ-021

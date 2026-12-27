@@ -37,7 +37,7 @@
 | Подмена `actorId` | ✅ Закрыто (V1 + `security-boundaries.test.ts`) |
 | Инфляция Lamport-часов | ✅ Закрыто (V5 `MAX_LAMPORT_AHEAD = 1000` + `security-boundaries.test.ts`) |
 | Раздувание состояния и флуд | ✅ Закрыто (лимиты `protocol.md` § 1, WS 16 KiB / `maxPayload` 256 KiB, 50 соединений/доску, 20 ops/s на подключение) |
-| XSS через текст стикера | ✅ Закрыто на уровне SPA и API-заголовков; при добавлении SSR-страниц (`/b/:id/summary`) нужен отдельный тест с payload и строгим CSP |
+| XSS через текст стикера | ✅ Закрыто на уровне SPA, SSR (`/b/:id/summary` — `escapeHtml`, строгая CSP `default-src 'none'`, `summary.int.test.ts`, `check:nojs`) и API-заголовков |
 | Cross-Site WebSocket Hijacking | ✅ Закрыто (проверка `Origin` в `preValidation` и WS-обработчике) |
 | Перебор ссылок на доски | ⚠️ Частично: 128-битные UUID и `404` не-участникам есть; REST rate limit на `/api/boards/join/:linkToken` пока не добавлен (оставлено на харденинг прода) |
 | Утечка авторства до `reveal` | ✅ Закрыто (`proj_u`, пустые дельты подавляются, `authors` пуст, `export` 409). Примечание: метаданные времени создания в журнале наружу до `reveal` не отдаются |

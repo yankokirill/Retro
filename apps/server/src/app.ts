@@ -14,6 +14,14 @@ import Fastify, { type FastifyInstance } from "fastify";
 import fp from "fastify-plugin";
 import type { Db } from "./boards/service.js";
 import * as boardsService from "./boards/service.js";
+import {
+  LLMS_TXT,
+  prefersJsonAccept,
+  renderErrorPage,
+  renderLandingPage,
+  renderSummaryPage,
+  ROBOTS_TXT,
+} from "./ssr/html.js";
 import { registerBoardWebSocket } from "./ws/gateway.js";
 import { DEFAULT_WS_LIMITS, type WsLimits } from "./ws/limits.js";
 
@@ -69,14 +77,66 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
 
   app.get("/healthz", async () => ({ status: "ok" }));
 
-  // Продукта (доски, стикеры) на вехе В1 ещё нет — реализуется по спецификации
-  // на В2+ (docs/spec/). Корень отвечает статусом сервиса вместо 404, чтобы
-  // «сервис поднялся» было видно сразу, а не только по /healthz.
-  app.get("/", async () => ({
-    service: "retro-server",
-    status: "ok",
-    healthz: "/healthz",
-  }));
+  // T-032: публичные маршруты без JS. Для обратной совместимости В1 при явном
+  // `Accept: application/json` (без предпочтения HTML) отдаётся JSON-статус.
+  app.get("/", async (request, reply) => {
+    if (prefersJsonAccept(request.headers.accept)) {
+      return {
+        service: "retro-server",
+        status: "ok",
+        healthz: "/healthz",
+      };
+    }
+    return reply.code(200).type("text/html; charset=utf-8").send(renderLandingPage());
+  });
+
+  app.get("/robots.txt", async (_request, reply) => {
+    return reply.code(200).type("text/plain; charset=utf-8").send(ROBOTS_TXT);
+  });
+
+  app.get("/llms.txt", async (_request, reply) => {
+    return reply.code(200).type("text/plain; charset=utf-8").send(LLMS_TXT);
+  });
+
+  // T-032, REQ-020, REQ-006, REQ-002 кр. 8 — SSR-сводка доски без JS.
+  app.get<{ Params: { boardId: string } }>("/b/:boardId/summary", async (request, reply) => {
+    reply.type("text/html; charset=utf-8");
+    const guestId = requireGuestId(request.headers);
+    if (!guestId) {
+      return reply
+        .code(400)
+        .send(
+          renderErrorPage(400, "Требуется идентификатор гостя", "Передайте UUID в X-Guest-Id."),
+        );
+    }
+    const boardId = boardIdSchema.safeParse(request.params.boardId);
+    if (!boardId.success) {
+      return reply
+        .code(400)
+        .send(renderErrorPage(400, "Некорректный адрес доски", "boardId должен быть UUID."));
+    }
+    const result = await boardsService.getBoardSummary(requireDb(deps.db), {
+      boardId: boardId.data,
+      guestId,
+    });
+    if (result.kind === "not_found") {
+      return reply
+        .code(404)
+        .send(renderErrorPage(404, "Доска не найдена", "Доска недоступна или удалена."));
+    }
+    if (result.kind === "not_revealed") {
+      return reply
+        .code(409)
+        .send(
+          renderErrorPage(
+            409,
+            "Итоги ещё скрыты",
+            "Сводка доступна только после выхода из фазы collect (reveal).",
+          ),
+        );
+    }
+    return reply.code(200).send(renderSummaryPage(result.data));
+  });
 
   // REQ-001, REQ-002, ADR-0007 — docs/spec/protocol.md § 7.
   app.post("/api/boards", async (request, reply) => {
