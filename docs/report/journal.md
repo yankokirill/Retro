@@ -1519,3 +1519,19 @@
   3. В `tools/check-nojs/index.mjs`: `execFileSync("curl", ...)` блокировал event loop Node.js при обращении к Fastify в том же процессе — заменено на асинхронный `execFile`; также поправлены сигнатуры `appendOp`/`recordAuthor` (`sticker.clock.lamport`, позиционные аргументы `recordAuthor`).
 - **Проверено:** `npm run check` целиком зелёный (см. итог в PR).
 - **Цена:** не измерялась
+
+## 2026-12-27 — Сверка статусов В4, повторный `spec-reviewer` и `milestone-check В4`
+
+- **PR / коммиты:** ветка `chore/close-v4-review` (от `main` `aa9e235`)
+- **Модели:** `google/gemini-helium` — координация, `docs/tasks.md`, `AGENTS.md`, прогон `npm run check`; `spec-reviewer` (`google/gemini-helium#high`) — независимое ревью и `docs/review/2026-12-27-full-project.md`
+- **Скиллы:** `milestone-check` (В4), `journal`
+- **Агенты:** `spec-reviewer` (первые два запуска были отменены; третий прогон в сессии `ses_d473e85deffed4a0AbqavrSb74` завершил отчёт без запуска `npm run check`, сам прогон выполнен в основной сессии)
+- **MCP:** —
+- **Что сделал агент:**
+  - В `docs/tasks.md` переведены в `done` 11 уже влитых задач (`T-014…T-022`, `T-030`, `T-032`) со ссылками на PR #31–#38, #42, #43, #49.
+  - Записан свежий отчёт `docs/review/2026-12-27-full-project.md` (прошлый `2026-09-22-full-project.md` не изменён): проверен статус 4 прошлых находок (3 закрыты, по `resume` устарела строка в `simulator.md:393`), найдено 9 расхождений (`#1 high` — `REQ-021` кр. 1 `404` для владельца; `#2 medium` — `DELETE` не закрывает активные WS; `#3 medium` — `threat-model.md` § 2/4 расходится с `(boardId, guestId)` + `error { reason: "rate_limited" }`; `#4–#9 low`).
+  - Все 9 расхождений (и подозрения) заведены задачами `T-033`, `T-034`, `T-035` (`todo`) в `docs/tasks.md`.
+  - В `AGENTS.md` § 8 этап 3 (В4) отмечены 4 фактически закрытых пункта; 5-й пункт оставлен открытым до закрытия `T-033`–`T-035` и добавления `test:prop`.
+- **Проверено:** `npm run check` целиком зелёный (`check:format` 261, `check:lint` 0 ошибок / 14 warnings / 2 infos, `check:types` OK, `check:trace` 27 REQ / 31 задач (31 done) / 117 файлов / 27 REQ с тестами, `check:perms` 20/356, `check:security` secrets=326 / sast=90 / audit=ok, `test:unit` 646, `test:int` 10 файлов / 159, `test:sim` 42 файла / 174 + 2, `check:nojs` ok). Проверка `package.json` против `AGENTS.md` § 6 показала отсутствие `test:prop` (и `check:full`).
+- **Осталось:** закрыть `T-033`, `T-034` (включая `test:prop`), `T-035` — и после этого окончательно закрыть В4; вручную в GitHub UI отметить обязательный status check `check` в branch protection для `main`.
+- **Цена:** не измерялась
